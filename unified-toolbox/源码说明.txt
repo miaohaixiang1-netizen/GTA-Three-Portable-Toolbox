@@ -1,0 +1,11 @@
+统一工具箱源码
+
+用于构建总目录中的「打开三组便携工具箱.exe」。
+• UnifiedHub.cs：一个窗口内切换三个页签，为各组定位自己的目录。
+• Toolbox.Common.cs：LARP / DelusionFix 共用的控件和功能。
+• CustomInput.cs、OwnedGameJob.cs：共用键鼠编辑和进程管理。
+• JaxePanel.cs：JAXE 适配，与统一窗口共用选择入口。
+• UnifiedHub.ico：已包含上一版总入口的图标素材，无需旧「总入口源码」。
+
+Windows x64 构建：使用 .NET Framework csc.exe，设置 /main:UnifiedHub 与 /win32icon:UnifiedHub.ico，并编译本目录内五个 .cs 文件。参考程序集为 System、System.Core、System.Drawing、System.Windows.Forms、System.Xml、System.IO.Compression、System.IO.Compression.FileSystem。
+各组子目录中的「对应源码」属于独立上游引擎／单组工具箱，不是总入口的重复源码。不要混编进总入口。
