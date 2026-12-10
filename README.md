@@ -1,15 +1,15 @@
-# GTA 三组统一便携工具箱
+# GTA 四组统一便携工具箱
 
-统一入口包含 LARP、DelusionFix 和 JAXE 三套独立环境。下载请查看 Releases；不包含游戏本体、字幕数据库和个人存档。
+统一入口提供 LARP、Delusion 2.0、JAXE 和 Darner 四套独立环境。下载请查看 Releases，游戏文件需要自行提供。字幕电台、歌词和 NPC 三库与识别器随包提供，警频为可选下载。
 
-本版 LARP v1.2.6-rc.1 为预发布版本（Windows NVIDIA），DelusionFix v1.7.2 面向 Windows NVIDIA，JAXE v2026.12.08.3 面向 AMD。工具箱自检通过，双机同步及 AMD 游戏画面尚未实测。详细使用方法和更新变化见 [使用说明](使用说明.txt) 与 [更新日志](更新日志.txt)。
+版本：LARP 1.3.1-rc.3（Windows NVIDIA 候选版）、Delusion 2.0.0-experimental.1、JAXE 2026.12.09.3（AMD）、Darner 2026.12.08.01。工具箱支持中英文。游戏内显示、帧生成、字幕识别和双机联机功能仍需实机验证。
 
-更新时请先退出游戏，用旧工具箱备份及导出迁移包；将新版解压到新目录，在对应的组导入。三组引擎、存档及缓存独立，请勿混用 EXE、着色器或不同 GPU / 驱动的缓存。
+更新请先退出游戏、预热及安装器，备份存档并导出迁移包；新版解压到新目录，在对应组导入。各组引擎、设置、存档及缓存独立，勿混用 EXE、DLL、着色器或跨硬件缓存。更详细说明见 [使用说明](four-in-one-2026-12-10/使用说明.txt) 和 [更新日志](four-in-one-2026-12-10/更新日志.txt)。
 
 ## 源码
 
-统一工具箱构建源码在 `unified-toolbox/`；三组上游与本地联机源码包在 `source-archives/`，相应便携工具箱和脚本在 `portable-sources/`。源码包按提供的原样收录；其中 JAXE 原源码包排除了上游附带的第三方闭源工具二进制。GHST Trainer 的完整对应源码未在所提供的组件源码包中确认；许可及来源见发布包内的 NOTICE。
+统一工具箱源码、随包工具脚本及提供的组件源码包位于 [four-in-one-2026-12-10](four-in-one-2026-12-10/)。部分第三方组件如 GHST Trainer、Darner 的完整对应源码未在所提供的源码包中确认；请参阅组件的上游链接和包内许可证。便携包中的 `统一工具箱源码/共享组件` 和 `LosslessScaling` 是程序运行所需的共享组件，不是多余的源码副本。
 
 ## 致谢
 
-感谢 [Veyra-LocalizationPlus 汉化作者](https://github.com/liusihang/Veyra-LocalizationPlus)、[L 组](https://fluxer.gg/4DO7J7CJ)、[LARP](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.7)、[DelusionFix](https://github.com/DelusionalWizard/DelusionFix) 和 [JAXE](https://git.gtahub.st/MrEikka/jaxe/releases) 的作者与贡献者。三合一便携工具箱及豪华版作者为 [miaohaixiang1-netizen](https://github.com/miaohaixiang1-netizen)。
+感谢 [Veyra-LocalizationPlus 汉化及字幕作者](https://github.com/liusihang/Veyra-LocalizationPlus)、[L 组](https://fluxer.gg/4DO7J7CJ)、[LARP](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.7)、[Delusion](https://github.com/DelusionalWizard/Delusion)、[JAXE](https://git.gtahub.st/MrEikka/jaxe/releases) 和 [Darner](https://git.gtahub.st/TrustNo1/Darner/releases) 作者与贡献者；三合一／四合一便携工具箱及豪华版作者为 [miaohaixiang1-netizen](https://github.com/miaohaixiang1-netizen)。
