@@ -1,0 +1,13 @@
+﻿Delusion 2.0 | Quick guide
+
+1. Select Delusion, open its launcher, choose your game folder and install the required runtimes.
+2. Set graphics, upscaling and frame generation in the native launcher. To rebind keys, choose Customize keyboard / controller, select a binding, press a new key and save. F10 also opens in-game settings. The toolbox has a preload thread setting.
+3. F2 caption layout, F5 captions, F6 toolbox HUD.
+4. Under Files & Updates, use the full official 2.x ZIP. Do not mix binaries or DLLs from other projects.
+5. Close the game, prewarming and native launcher before migration. Check the log for what was restored.
+6. Use the same dedicated build on both PCs for co-op preview. Single-player and co-op data are separate.
+
+Captions: Radio, lyrics, NPC and police captions are included. Play without installing a separate caption library.
+File maintenance: close the game and prewarming before scanning for confirmed obsolete shader or pipeline cache. Unidentified entries are kept.
+
+QQ Music: enable it under Mods, open QQ Music, then select its station through a normal game launch. For desktop lyrics, configure Ctrl+Alt+W in QQ Music.

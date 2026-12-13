@@ -1,0 +1,8 @@
+﻿统一入口源码包含 UnifiedHub.cs、DarnerPanel.cs、Toolbox.Common.cs、CustomInput.cs、JaxePanel.cs、OwnedGameJob.cs 和 UnifiedHub.ico。
+使用 .NET Framework C# 编译器，target:winexe，引用 System.Windows.Forms、System.Drawing、System.IO.Compression、System.IO.Compression.FileSystem。四组统一入口传 --check 检查页签、对话框与组件，不启动游戏。
+
+SharedAddon.cs 负责读取四组各自的「小黄鸭接口.txt」。编译统一入口时需加入 SharedAddon.cs。
+
+共享组件子目录存放四组共用的 Python、FSR 和 DLSS，移动或分享时请与源码、小黄鸭和四组目录一起保留。
+
+BundlePrune.cs 也需加入编译。

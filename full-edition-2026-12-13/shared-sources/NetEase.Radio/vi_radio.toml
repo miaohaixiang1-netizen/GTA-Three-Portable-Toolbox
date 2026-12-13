@@ -1,0 +1,6 @@
+# vi_radio settings (NetEase build)
+# Live album cover on the radio wheel icon, from the media session.
+album_art = true
+
+# Keep music playing in NetEase when it was playing before the game started.
+pause_on_start = false

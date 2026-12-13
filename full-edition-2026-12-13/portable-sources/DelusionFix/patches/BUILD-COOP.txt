@@ -1,0 +1,8 @@
+Delusion 2.0 experimental.1 local/LAN coop source snapshot
+Upstream basis: https://github.com/DelusionalWizard/Delusion/commit/d81f6c1
+Source inherited from the previous toolbox DelusionFix co-op preview, ported to 2.0 without reintroducing legacy mouse/vehicle hooks.
+Build (Windows MSVC, Rust 1.98.1, DXC): cargo build --offline --release -p larp --features local-coop-preview
+Optional dev functions disabled in regular runner; use private LAN via the existing authenticated relay / local loopback only.
+Do not overwrite the stock executable; place built target/release/larp.exe under a separate name in the 2.0 bin directory.
+The runtime keeps its own co-op settings/saves/caches in Delusion-2.0/coop-{local|lan}-{host|guest}.
+Preflight does not run the game; two-machine gameplay validation is not part of release compilation.

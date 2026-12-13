@@ -1,0 +1,7 @@
+﻿VODKA 0.7.0 工具包中文构建（非官方 EXE）
+上游：https://github.com/skuza-oss/vodka/releases/tag/v0.7.0
+基线：ad61e45734ef790fe2de3f16e425eb566e48fc2d
+应用补丁：vodka-0.7.0-mvfg.patch、vodka-0.7.0-dlss5.patch；完整对应源码见 vodka-0.7.0-zh-source.zip。
+本地 Rust MSVC 构建：cargo build --locked --release -p larp --bin vodka。普通启动禁用 OpenNR，独立入口按需开启。
+配套着色器来自官方 Windows ZIP。未随包添加 OpenNR DLL。
+SHA-256: DE1CC8585A9B16AF67B8FE766398EFDAFAB163D0C721EC68001663DDCD69260F

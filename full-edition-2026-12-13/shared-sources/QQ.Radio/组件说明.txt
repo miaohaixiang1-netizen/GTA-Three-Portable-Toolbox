@@ -1,0 +1,8 @@
+﻿QQ 独立电台组件 / QQ Music independent station
+基于 ViceRadio v0.2.0 (EmberReD)，AGPL-3.0-only。
+上游: https://git.gtahub.st/EmberReD/viceradio
+此改版仅针对 Windows VODKA 0.6.3 便携适配：独立电台槽、QQ Music 的 SMTC/本机应用音频、原生歌词快捷键跟随。
+本包不含 QQ 音乐客户端，不联网查歌词，不保存音频。播放器及原音乐版权不变。
+source 包含构建 使用的对应源码和许可证。Windows x64 Rust 1.98.1：在 source 下运行 cargo build --release --locked；将生成的动态库以 qqradio.asi 命名。需要上游依赖（Cargo.lock）。
+已验证 QQ 和网易云可在自用 VODKA 同时出现。便携版验证了基线增量安装、工具箱入口与启用条件，不等同所有硬件已实测。
+

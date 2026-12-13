@@ -1,0 +1,57 @@
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -224,6 +224,15 @@
+             .with_context(|| format!("loading trainer {}",path.display()))?;
+         println!("toolbox trainer loaded from {}", path.display());
+     }
++
++    // Optional local NetEase radio. No proxy DLL or process injection: the selected
++    // Delusion executable loads the explicitly selected radio module itself.
++    if let Some(path) = std::env::var_os("LARP_TOOLBOX_RADIO_ASI").filter(|v| !v.is_empty()) {
++        if let Err(e) = load_toolbox_radio(std::path::Path::new(&path)) {
++            eprintln!("toolbox NetEase radio not loaded; continuing without it: {e:#}");
++        }
++    }
++
+     // SAFETY: imports are bound; from here on we run title code.
+     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_thread)? };
+     let code = main
+@@ -231,6 +240,38 @@
+         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
+     crate::phase_policy::finish();
+     println!("title exited with {code}");
++    Ok(())
++}
++
++
++#[cfg(windows)]
++fn load_toolbox_radio(path: &std::path::Path) -> anyhow::Result<()> {
++    use std::os::windows::ffi::OsStrExt;
++    use windows::Win32::System::LibraryLoader::{
++        LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
++    };
++    if !path.is_absolute() || !path.file_name().is_some_and(|s| s.eq_ignore_ascii_case("vi_radio.asi")) {
++        anyhow::bail!("expected an absolute path to mods/vi_radio.asi");
++    }
++    let mods = std::env::var_os("LARP_MODS_DIR").context("missing LARP_MODS_DIR")?;
++    let mods = std::fs::canonicalize(mods).context("resolving mods folder")?;
++    let supplied = std::fs::symlink_metadata(path).context("reading radio plug-in metadata")?;
++    let file = std::fs::canonicalize(path).context("resolving radio plug-in path")?;
++    if !supplied.is_file() || file.parent() != Some(mods.as_path()) {
++        anyhow::bail!("radio plug-in is not a regular file in the selected mods folder");
++    }
++    let wide: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
++    // SAFETY: a terminated absolute path; this plug-in stays mapped until process
++    // exit. Restrict dependency resolution to its directory and System32.
++    unsafe {
++        LoadLibraryExW(
++            windows::core::PCWSTR(wide.as_ptr()),
++            None,
++            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
++        )
++    }
++    .with_context(|| format!("loading radio plug-in {}", file.display()))?;
++    println!("toolbox NetEase radio loaded");
+     Ok(())
+ }
+ 

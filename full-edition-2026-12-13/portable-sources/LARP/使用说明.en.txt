@@ -1,0 +1,13 @@
+﻿LARP | Quick guide
+
+1. Open the toolbox, choose LARP, and set the game folder that contains game_scarlett_master.exe.
+2. Start with Series S. Try Series X if you have more VRAM. First launch compiles pipelines; 0 preload threads uses the engine default.
+3. Choose in-game, GTA V preset, or custom controls. Use one frame generator at a time.
+4. F2 caption layout, F5 captions, F6 toolbox HUD, F9 native performance, F10 settings.
+5. Under Files & Updates, use a compatible extracted EXE for Update LARP. Repair runtime DLLs is a separate action.
+6. For co-op preview, both players need the same co-op build. Its saves are separate.
+
+Captions: Radio, lyrics, NPC and police captions are included. Play without installing a separate caption library.
+File maintenance: close the game and prewarming before scanning for confirmed obsolete shader or pipeline cache. Unidentified entries are kept.
+
+QQ Music: enable the station under Trainer & Mods. Open the QQ Music desktop app, then select QQ Music on the radio wheel. For lyrics, set the player's desktop lyrics shortcut to Ctrl+Alt+W.

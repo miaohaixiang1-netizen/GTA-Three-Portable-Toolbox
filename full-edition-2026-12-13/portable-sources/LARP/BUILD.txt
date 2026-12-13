@@ -1,0 +1,6 @@
+LarpCity v1.3.1 - Windows NVIDIA (UPDATE)
+Official LarpCity builds come only from https://github.com/larpcity/larp/releases (other "larp" builds, such as CNF builds and other forks, are separate projects).
+Branch: release/v1.3.1
+Commit: 01a5913403c77f5f86823079791e963f92998daf
+Shader Cache Impact: vs v1.3.1-rc.4: NONE (no translated program changes); vs v1.3.0: FULL once (every shader is translated again on the first start); replacement shaders unchanged from v1.3.1-rc.4
+larp.exe SHA-256: 8E0461E4868939D031B71E47AA9490D1A5B1C22535F41941280DB9664EA2DA96

@@ -1,0 +1,12 @@
+diff --git a/launcher/src/main.rs b/launcher/src/main.rs
+index 449a68d..d70d8bd 100644
+--- a/launcher/src/main.rs
++++ b/launcher/src/main.rs
+@@ -2711,6 +2711,7 @@ fn main() {
+                     "setup" => app.go(Screen::Setup),
+                     "graphics" => app.go(Screen::Settings),
+                     "settings" => app.go(Screen::Game),
++                    "controls" => app.go(Screen::Controls),
+                     _ => (),
+                 }
+             }

@@ -1,0 +1,136 @@
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -224,6 +224,23 @@
+             .with_context(|| format!("loading trainer {}",path.display()))?;
+         println!("toolbox trainer loaded from {}", path.display());
+     }
++
++    // Optional local NetEase radio. No proxy DLL or process injection: the selected
++    // Delusion executable loads the explicitly selected radio module itself.
++    if std::env::var_os("LARP_NO_MODS").is_none_or(|v| v != "1") {
++        if let Some(path) = std::env::var_os("LARP_TOOLBOX_RADIO_VICEHOOK").filter(|v| !v.is_empty()) {
++            if let Err(e) = load_toolbox_radio_host(std::path::Path::new(&path), &image, hash.as_str()) {
++                eprintln!("toolbox QQ radio not loaded; continuing without it: {e:#}");
++            }
++            // ViceHook exclusively owns the two approved ASIs beside it.
++            // Never direct-load a second copy of NetEase on this launch route.
++        } else if let Some(path) = std::env::var_os("LARP_TOOLBOX_RADIO_ASI").filter(|v| !v.is_empty()) {
++            if let Err(e) = load_toolbox_radio(std::path::Path::new(&path)) {
++                eprintln!("toolbox NetEase radio not loaded; continuing without it: {e:#}");
++            }
++        }
++    }
++
+     // SAFETY: imports are bound; from here on we run title code.
+     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_thread)? };
+     let code = main
+@@ -231,6 +248,109 @@
+         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
+     crate::phase_policy::finish();
+     println!("title exited with {code}");
++    Ok(())
++}
++
++
++#[cfg(windows)]
++fn load_toolbox_radio(path: &std::path::Path) -> anyhow::Result<()> {
++    use std::os::windows::ffi::OsStrExt;
++    use windows::Win32::System::LibraryLoader::{
++        LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
++    };
++    if !path.is_absolute() || !path.file_name().is_some_and(|s| s.eq_ignore_ascii_case("vi_radio.asi")) {
++        anyhow::bail!("expected an absolute path to mods/vi_radio.asi");
++    }
++    let mods = std::env::var_os("LARP_MODS_DIR").context("missing LARP_MODS_DIR")?;
++    let mods = std::fs::canonicalize(mods).context("resolving mods folder")?;
++    let supplied = std::fs::symlink_metadata(path).context("reading radio plug-in metadata")?;
++    let file = std::fs::canonicalize(path).context("resolving radio plug-in path")?;
++    if !supplied.is_file() || file.parent() != Some(mods.as_path()) {
++        anyhow::bail!("radio plug-in is not a regular file in the selected mods folder");
++    }
++    let wide: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
++    // SAFETY: a terminated absolute path; this plug-in stays mapped until process
++    // exit. Restrict dependency resolution to its directory and System32.
++    unsafe {
++        LoadLibraryExW(
++            windows::core::PCWSTR(wide.as_ptr()),
++            None,
++            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
++        )
++    }
++    .with_context(|| format!("loading radio plug-in {}", file.display()))?;
++    println!("toolbox NetEase radio loaded");
++    Ok(())
++}
++
++#[cfg(windows)]
++fn load_toolbox_radio_host(path: &std::path::Path, image: &larp_loader::LoadedImage, title_hash: &str) -> anyhow::Result<()> {
++    use std::os::windows::ffi::OsStrExt;
++    use std::os::windows::fs::MetadataExt;
++    use windows::Win32::System::LibraryLoader::{
++        LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
++    };
++    const TITLE: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
++    const VICEHOOK: &str = "c8ba68313e37a31688204473b3351d8a2aa0e827787f06e675c0e72c9e770f3e";
++    const QQ: &str = "c0f44c6118094baec830ee67c3444f27c237ccc4b3d15eed119f1e4f3dde6dac";
++    const NETEASE: &str = "dbfcddf7437c1b5c1c75b11fbfb8c922ae9983abd0c1da7198b32ce67d6b02e2";
++    let info = image.info();
++    if title_hash != TITLE || info.timestamp != 0x6af783d4 || info.size_of_image < (64 << 20)
++        || !info.codeview.as_ref().is_some_and(|cv| {
++            cv.pdb_path.rsplit(['/', '\\']).next().is_some_and(|s| s.eq_ignore_ascii_case("game_scarlett_master.pdb"))
++        })
++    {
++        anyhow::bail!("title image is not the reviewed Xbox Series 1.0.2.1 mapping");
++    }
++    if !path.is_absolute() || !path.file_name().is_some_and(|s| s.eq_ignore_ascii_case("ViceHook.dll")) {
++        anyhow::bail!("expected an absolute path to mods/ViceHook.dll");
++    }
++    let mods = std::env::var_os("LARP_MODS_DIR").context("missing LARP_MODS_DIR")?;
++    let mods = std::path::Path::new(&mods);
++    if !mods.is_absolute() || std::fs::symlink_metadata(mods)?.file_attributes() & 0x400 != 0 {
++        anyhow::bail!("mods directory cannot be a link or a relative path");
++    }
++    let mods = std::fs::canonicalize(mods).context("resolving mods folder")?;
++    let check = |file: &std::path::Path, expected: &str| -> anyhow::Result<std::path::PathBuf> {
++        let attrs = std::fs::symlink_metadata(file)?;
++        let resolved = std::fs::canonicalize(file)?;
++        if !attrs.is_file() || attrs.file_attributes() & 0x400 != 0 || resolved.parent() != Some(mods.as_path()) {
++            anyhow::bail!("radio component is not a regular local file: {}", file.display());
++        }
++        let bytes = std::fs::read(&resolved)?;
++        if blake3::hash(&bytes).to_hex().as_str() != expected {
++            anyhow::bail!("radio component hash mismatch: {}", file.display());
++        }
++        Ok(resolved)
++    };
++    let hook = check(path, VICEHOOK)?;
++    let mut have_qq = false;
++    for ent in std::fs::read_dir(&mods)? {
++        let candidate = ent?.path();
++        if candidate.extension().is_none_or(|e| !e.eq_ignore_ascii_case("asi")) { continue; }
++        let name = candidate.file_name().unwrap_or_default();
++        if name.eq_ignore_ascii_case("qqradio.asi") {
++            check(&candidate, QQ)?;
++            have_qq = true;
++        } else if name.eq_ignore_ascii_case("vi_radio.asi") {
++            check(&candidate, NETEASE)?;
++        } else {
++            anyhow::bail!("refusing to enable ViceHook with another ASI beside it: {}", candidate.display());
++        }
++    }
++    if !have_qq { anyhow::bail!("verified qqradio.asi is missing"); }
++    let wide: Vec<u16> = hook.as_os_str().encode_wide().chain([0]).collect();
++    // SAFETY: a terminated absolute path to the reviewed loader. Its own startup
++    // validates the image/tick handlers and scans only this checked mods directory.
++    unsafe {
++        LoadLibraryExW(
++            windows::core::PCWSTR(wide.as_ptr()),
++            None,
++            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
++        )
++    }
++    .context("loading radio ViceHook")?;
++    println!("toolbox QQ radio host loaded; ViceHook initializes and loads radio plugins asynchronously");
+     Ok(())
+ }
+ 

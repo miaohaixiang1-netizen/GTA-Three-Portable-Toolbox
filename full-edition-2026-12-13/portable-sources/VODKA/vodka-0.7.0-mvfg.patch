@@ -1,0 +1,2201 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 9272ed5..e2d2bac 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -378,7 +378,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "resolution",
+         page: Page::Picture,
+-        label: "Resolution",
++        label: "分辨率",
+         about: "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+         // video.resolutionFullscreen: frame_settings_fill_device_cfg copies
+         // it into the device config and takes the mode of that size from
+@@ -410,7 +410,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "display_mode",
+         page: Page::Picture,
+-        label: "Window mode",
++        label: "窗口模式",
+         about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+         target: Target::DisplayMode,
+         choices: &[c("borderless", 1.0), c("windowed", 0.0)],
+@@ -430,7 +430,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "frame_rate",
+         page: Page::Picture,
+-        label: "Frame-rate cap",
++        label: "帧率上限",
+         about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+         // video.frameRateLimit: frame_settings_apply_display_q makes the
+         // target interval and the game timer's least step from it at
+@@ -443,7 +443,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "upscaler",
+         page: Page::Picture,
+-        label: "Upscaler",
++        label: "超分辨率",
+         about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
+         target: Target::Upscaler,
+         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+@@ -453,7 +453,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "upscaler_mode",
+         page: Page::Picture,
+-        label: "Upscaler mode",
++        label: "超分画质",
+         about: "Native uses DLAA with DLSS. Series S supports up to 2560x1440 (experimental). At 1920x1080, Quality renders at 1280x720.",
+         target: Target::UpscalerScale,
+         choices: &[
+@@ -470,7 +470,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "upscaler_sharpening",
+         page: Page::Picture,
+-        label: "Upscaler sharpening",
++        label: "超分锐化",
+         about: "Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.",
+         target: Target::Sharpening,
+         choices: &[
+@@ -492,7 +492,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "upscaler_sharpener",
+         page: Page::Picture,
+-        label: "DLSS sharpener",
++        label: "DLSS 锐化算法",
+         about: "Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.",
+         target: Target::Sharpener,
+         choices: &[c("rcas", 0.0), c("cas", 1.0)],
+@@ -502,7 +502,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "ray_reconstruction",
+         page: Page::Picture,
+-        label: "Ray Reconstruction",
++        label: "光线重建",
+         about: "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
+         target: Target::RayReconstruction,
+         choices: &[c("off", 0.0), c("on", 1.0)],
+@@ -512,7 +512,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "frame_generation",
+         page: Page::Picture,
+-        label: "Frame generation",
++        label: "插帧",
+         about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
+         target: Target::FrameGeneration,
+         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
+@@ -522,17 +522,17 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "frame_generator",
+         page: Page::Picture,
+-        label: "Frame generator",
+-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
++        label: "插帧方式",
++        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart), or MVFG (2x–4x with motion vectors from a supported upscaler).",
+         target: Target::FrameGenerator,
+-        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
++        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0), c("mvfg", 4.0)],
+         when: When::Now,
+         env: Some("LARP_FRAME_GENERATOR"),
+     },
+     Setting {
+         key: "reflex",
+         page: Page::Picture,
+-        label: "NVIDIA Reflex",
++        label: "NVIDIA 低延迟",
+         about: "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
+         target: Target::Reflex,
+         choices: &[c("off", 0.0), c("on", 1.0), c("boost", 2.0)],
+@@ -552,7 +552,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "texture_detail",
+         page: Page::Picture,
+-        label: "Texture detail",
++        label: "纹理细节",
+         about: "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
+         target: Target::TextureDetail,
+         choices: &[c("full", 0.0), c("1 level down", 1.0), c("2 levels down", 2.0)],
+@@ -562,7 +562,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "depth_of_field",
+         page: Page::Picture,
+-        label: "Depth of field",
++        label: "景深",
+         about: "Experimental. Off: no depth-of-field blur, everything stays in focus.",
+         target: Target::ScreenEffect(ScreenEffect::DepthOfField),
+         choices: SWITCH,
+@@ -572,7 +572,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "first_person",
+         page: Page::Picture,
+-        label: "First-person view",
++        label: "第一人称",
+         about: "Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.",
+         target: Target::FirstPerson,
+         choices: SWITCH,
+@@ -598,7 +598,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "vignette",
+         page: Page::Picture,
+-        label: "Vignette",
++        label: "暗角",
+         about: "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).",
+         target: Target::ScreenEffect(ScreenEffect::Vignette),
+         choices: SWITCH,
+@@ -608,7 +608,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "aim_vignette",
+         page: Page::Picture,
+-        label: "Aim and speed vignette",
++        label: "瞄准与高速暗角",
+         about: "Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.",
+         target: Target::ScreenEffect(ScreenEffect::AimVignette),
+         choices: SWITCH,
+@@ -618,7 +618,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "dark_edges",
+         page: Page::Picture,
+-        label: "Dark screen edges",
++        label: "屏幕边缘压暗",
+         about: "Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.",
+         target: Target::ScreenEffect(ScreenEffect::DarkEdges),
+         choices: SWITCH,
+@@ -628,7 +628,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "heat_haze",
+         page: Page::Picture,
+-        label: "Heat haze",
++        label: "热浪效果",
+         about: "Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.",
+         target: Target::ScreenEffect(ScreenEffect::HeatHaze),
+         choices: SWITCH,
+@@ -638,7 +638,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "draw_scale",
+         page: Page::Picture,
+-        label: "Draw distance scale",
++        label: "视距",
+         about: "Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.",
+         target: Target::DrawScale,
+         choices: DRAW_SCALE,
+@@ -648,7 +648,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "crowd_density",
+         page: Page::Picture,
+-        label: "Crowd density",
++        label: "人群密度",
+         about: "Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).",
+         target: Target::CrowdDensity,
+         choices: DENSITY_SCALE,
+@@ -658,7 +658,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "traffic_density",
+         page: Page::Picture,
+-        label: "Traffic density",
++        label: "车流密度",
+         about: "Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).",
+         target: Target::TrafficDensity,
+         choices: DENSITY_SCALE,
+@@ -668,7 +668,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "scaling_mode",
+         page: Page::Picture,
+-        label: "Render scale (title's)",
++        label: "游戏渲染比例",
+         about: "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.",
+         // advancedGraphics.scalingMode: frame_render_ratio_by_mode_q.
+         target: field(0x594, Kind::I32),
+@@ -691,7 +691,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "taa",
+         page: Page::Picture,
+-        label: "Temporal anti-aliasing",
++        label: "时域抗锯齿",
+         about: "The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).",
+         // graphics.taa: frame_settings_apply_sharpen_taa_fsr (> 0, == 1).
+         target: field(0x4CC, Kind::I32),
+@@ -702,7 +702,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "motion_blur",
+         page: Page::Picture,
+-        label: "Motion blur",
++        label: "动态模糊",
+         about: "The title's motion blur.",
+         // advancedGraphics.motionBlur: frame_settings_apply_motion_blur.
+         target: field(0x56C, Kind::Bool),
+@@ -713,7 +713,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "motion_blur_limit",
+         page: Page::Picture,
+-        label: "Motion blur limit",
++        label: "动态模糊上限",
+         about: "Longest blur, the limit of the motion blur's length (the title's default is 16).",
+         // advancedGraphics.motionBlurLimit: read every frame by
+         // frame_settings_apply_motion_blur.
+@@ -725,7 +725,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "motion_blur_scale",
+         page: Page::Picture,
+-        label: "Motion blur scale",
++        label: "动态模糊强度",
+         about: "Strength of the motion blur, a factor on its length (the title's default is 1).",
+         target: field(0x574, Kind::F32),
+         choices: &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0)],
+@@ -735,7 +735,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "gamma",
+         page: Page::Picture,
+-        label: "Gamma",
++        label: "伽马",
+         about: "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).",
+         // graphics.gamma: frame_render_settings_init_q at the renderer's
+         // start, and frame_settings_listener_gamma_q, a listener of the
+@@ -754,7 +754,7 @@ pub const SETTINGS: &[Setting] = &[
+     Setting {
+         key: "sync_interval",
+         page: Page::Picture,
+-        label: "Sync interval",
++        label: "同步间隔",
+         about: "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
+         // video.vSync: frame_settings_target_fps.
+         target: field(0x664, Kind::U32),
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index f899077..430d3a3 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -127,10 +127,12 @@ pub enum Generator {
+     Dlss,
+     /// AMD's, through its FidelityFX runtime ([`crate::fsrfg`]).
+     Fsr,
++    /// The layer's own, from the title's motion vectors ([`crate::mvfg`]).
++    Mvfg,
+ }
+ 
+ impl Generator {
+-    const BOTH: [Generator; 2] = [Generator::Dlss, Generator::Fsr];
++    const ALL: [Generator; 3] = [Generator::Dlss, Generator::Fsr, Generator::Mvfg];
+ 
+     fn index(self) -> usize {
+         self as usize
+@@ -140,6 +142,7 @@ impl Generator {
+         match self {
+             Generator::Dlss => "DLSS",
+             Generator::Fsr => "FSR",
++            Generator::Mvfg => "MVFG",
+         }
+     }
+ }
+@@ -147,13 +150,13 @@ impl Generator {
+ /// The count last given to [`ask`].
+ static ASKED: AtomicU32 = AtomicU32::new(0);
+ 
+-/// The generator last given to [`ask_generator`]: 1 DLSS, 2 FSR, 3 XeSS,
++/// The generator last given to [`ask_generator`]: 1 DLSS, 2 FSR, 3 XeSS, 4 MVFG,
+ /// 0 the default.
+ static ASKED_GENERATOR: AtomicU32 = AtomicU32::new(0);
+ 
+ /// [`prepare`]'s findings by generator: the most frames it generates to one
+ /// of the title's, or why it is not there.
+-static OFFERED: [OnceLock<Result<u32, String>>; 2] = [OnceLock::new(), OnceLock::new()];
++static OFFERED: [OnceLock<Result<u32, String>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+ 
+ /// The versions of FSR frame generation AMD's runtime offers on the card,
+ /// newest first; and the one it runs for the last context made.
+@@ -161,7 +164,7 @@ static FSR_VERSIONS: OnceLock<Vec<String>> = OnceLock::new();
+ static FSR_RUNS: Mutex<Option<String>> = Mutex::new(None);
+ 
+ /// Why a generator was given up for the run, once it was.
+-static GAVE_UP: [OnceLock<String>; 2] = [OnceLock::new(), OnceLock::new()];
++static GAVE_UP: [OnceLock<String>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+ 
+ /// Frame generation does without [`prepare`] only where the layer does not
+ /// answer the title's upscaler.
+@@ -218,7 +221,7 @@ fn most_now(generator: Generator, offered: u32) -> u32 {
+ fn most_for(generator: Generator, offered: u32, said: u32) -> u32 {
+     match generator {
+         Generator::Dlss => offered.max(said).min(MOST_GENERATED),
+-        Generator::Fsr => offered,
++        Generator::Fsr | Generator::Mvfg => offered,
+     }
+ }
+ 
+@@ -228,6 +231,7 @@ fn chosen() -> Generator {
+     match ASKED_GENERATOR.load(Relaxed) {
+         1 => Generator::Dlss,
+         2 => Generator::Fsr,
++        4 => Generator::Mvfg,
+         _ if !can(Generator::Dlss) && can(Generator::Fsr) => Generator::Fsr,
+         _ => Generator::Dlss,
+     }
+@@ -264,7 +268,7 @@ pub fn ask(count: u32) -> u32 {
+ pub fn ask_generator(which: Option<u32>) {
+     ASKED_GENERATOR.store(
+         match which {
+-            Some(n @ (1..=3)) => n,
++            Some(n @ (1..=4)) => n,
+             _ => 0,
+         },
+         Relaxed,
+@@ -310,14 +314,16 @@ pub fn status() -> String {
+     // The layer's upscaler, whose dispatch gives the inputs: as the title
+     // was last told, without fixing what it is told first.
+     if !crate::dlss::on() {
+-        return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
++        return "Needs the layer's upscaler (DLSS, FSR or XeSS) on.".to_owned();
+     }
+     let count = asked.min(most);
+     let active = (running(), generated_each()) == (Some(generator), count);
+     if generator == Generator::Dlss {
+         return dlss_status(asked, most, active.then(|| SL_PRESENTS.load(Relaxed)));
+     }
+-    let mut said = if active {
++    let mut said = if generator == Generator::Mvfg {
++        format!("MVFG: {}x requested. Check the measured display rate.", count + 1)
++    } else if active {
+         format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version())
+     } else {
+         format!("{}: taken at the title's next present.", generator.name())
+@@ -379,7 +385,7 @@ pub fn generated_each() -> u32 {
+ 
+ /// The generator that generates now.
+ pub fn running() -> Option<Generator> {
+-    Generator::BOTH.into_iter().find(|g| g.index() as u32 + 1 == RUNNING.load(Relaxed))
++    Generator::ALL.into_iter().find(|g| g.index() as u32 + 1 == RUNNING.load(Relaxed))
+ }
+ 
+ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+@@ -413,11 +419,12 @@ pub fn set_camera_source(source: fn() -> Option<Camera>) {
+ /// each generator's answer, and what frame generation starts with.
+ pub fn prepare() -> Vec<String> {
+     let mut lines = Vec::new();
+-    for generator in Generator::BOTH {
++    for generator in Generator::ALL {
+         let found = OFFERED[generator.index()]
+             .get_or_init(|| match generator {
+                 Generator::Dlss => available_dlss(),
+                 Generator::Fsr => available_fsr(),
++                Generator::Mvfg => available_mvfg(),
+             })
+             .clone();
+         let name = generator.name();
+@@ -426,7 +433,7 @@ pub fn prepare() -> Vec<String> {
+                 "frame generation by {name} available: at most {most} generated to each frame of the title ({}x){}",
+                 most + 1,
+                 match generator {
+-                    Generator::Dlss => String::new(),
++                    Generator::Dlss | Generator::Mvfg => String::new(),
+                     Generator::Fsr => format!("; versions {}", FSR_VERSIONS.get().map_or(String::new(), |v| v.join(", "))),
+                 }
+             ),
+@@ -466,6 +473,10 @@ fn available_dlss() -> Result<u32, String> {
+ 
+ /// The most frames FSR generates to one of the title's, or why it is not
+ /// there: AMD's runtime, and a version of its frame generation for the card.
++fn available_mvfg() -> Result<u32, String> {
++    CAMERA_SOURCE.get().map(|_| crate::mvfg::MOST).ok_or_else(|| NO_CAMERA_HOOK.to_owned())
++}
++
+ fn available_fsr() -> Result<u32, String> {
+     crate::ffx::prepare().map_err(|why| format!("AMD's FidelityFX runtime is not there: {why}"))?;
+     if CAMERA_SOURCE.get().is_none() {
+@@ -561,11 +572,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
+ 
+ // Since the last report.
+ /// By generator ([`Generator::index`]).
+-static GENERATED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
++static GENERATED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+ static PRESENTED: AtomicU64 = AtomicU64::new(0);
+ static TITLE_FRAMES: AtomicU64 = AtomicU64::new(0);
+ /// By generator.
+-static FAILED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
++static FAILED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+ static NO_INPUTS: AtomicU64 = AtomicU64::new(0);
+ static NO_CAMERA: AtomicU64 = AtomicU64::new(0);
+ static STEPPED_ASIDE: AtomicU64 = AtomicU64::new(0);
+@@ -576,6 +587,8 @@ static COPIED: AtomicU64 = AtomicU64::new(0);
+ static UNSUBMITTED: AtomicU64 = AtomicU64::new(0);
+ /// Since the start; by generator.
+ static FEATURES: AtomicU64 = AtomicU64::new(0);
++#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
++static MVFG_FEATURES: AtomicU64 = AtomicU64::new(0);
+ static COPIES_MADE: AtomicU64 = AtomicU64::new(0);
+ 
+ fn describe(texture: &ID3D12Resource) -> (D3D12_RESOURCE_DESC, (u64, u32, i32)) {
+@@ -934,6 +947,7 @@ struct Pictures {
+ /// changes.
+ #[derive(Clone, Copy, PartialEq, Debug)]
+ struct Made {
++    generator: Generator,
+     /// The pictures' width, height and format.
+     picture: (u32, u32, i32),
+     render: [u32; 2],
+@@ -942,8 +956,13 @@ struct Made {
+ }
+ 
+ /// FSR's context, AMD's runtime's, and what it was made for.
++enum NativeContext {
++    Fsr(crate::fsrfg::Context),
++    Mvfg(crate::mvfg::Context),
++}
++
+ struct Feature {
+-    context: crate::fsrfg::Context,
++    context: NativeContext,
+     made_for: Made,
+ }
+ 
+@@ -1235,6 +1254,22 @@ fn make_feature(made: Made) -> Option<Feature> {
+         }
+     };
+     memory("right before the frame generation feature is made");
++    if made.generator == Generator::Mvfg {
++        let result = crate::mvfg::Context::make([picture.0, picture.1], DXGI_FORMAT(picture.2), render);
++        memory("right after the MVFG context is made");
++        match result {
++            Ok(context) => {
++                MVFG_FEATURES.fetch_add(1, Relaxed);
++                tracing::info!(picture = ?picture, render = ?render, card_memory_mb = context.memory / (1 << 20),
++                               "MVFG frame generation: context made");
++                return Some(Feature { context: NativeContext::Mvfg(context), made_for: made });
++            }
++            Err(why) => {
++                tracing::error!("MVFG frame generation: {why}; presenting the title frames only");
++                return None;
++            }
++        }
++    }
+     let context = crate::fsrfg::Context::make([picture.0, picture.1], DXGI_FORMAT(picture.2), render, made.flags);
+     memory("right after the frame generation feature is made");
+     let context = match context {
+@@ -1259,7 +1294,7 @@ fn make_feature(made: Made) -> Option<Feature> {
+         card_memory_mb = context.memory / (1 << 20),
+         "FSR frame generation: context made"
+     );
+-    Some(Feature { context, made_for: made })
++    Some(Feature { context: NativeContext::Fsr(context), made_for: made })
+ }
+ 
+ /// A plane the title lays over its picture (a title texture's host copy)
+@@ -1380,8 +1415,8 @@ pub(crate) fn present(
+         {
+             // The layer's own generation (FSR's) goes off first.
+             let mut presenting = held(&PRESENTING);
+-            if running() == Some(Generator::Fsr) {
+-                switch(&mut presenting, host, swap_chain, (window, format), (Generator::Fsr, 0));
++            if let Some(g @ (Generator::Fsr | Generator::Mvfg)) = running() {
++                switch(&mut presenting, host, swap_chain, (window, format), (g, 0));
+             } else {
+                 drop_finished(&mut presenting);
+             }
+@@ -1468,9 +1503,12 @@ pub(crate) fn present(
+     let failed = &FAILED[generator.index()];
+     let picture = (size[0], size[1], format.0);
+     let wanted = Made {
++        generator,
+         picture,
+-        render: inputs.render,
+-        flags: crate::fsrfg::flags(inputs.depth_inverted, inputs.vectors_jittered, inputs.vectors_at_output, format),
++        render: if generator == Generator::Mvfg { inputs.vectors_size } else { inputs.render },
++        flags: if generator == Generator::Fsr {
++            crate::fsrfg::flags(inputs.depth_inverted, inputs.vectors_jittered, inputs.vectors_at_output, format)
++        } else { 0 },
+     };
+     if p.refused == Some(wanted) {
+         return aside(p, failed);
+@@ -1523,28 +1561,47 @@ pub(crate) fn present(
+                     .map(|g| transition(g, PICTURE_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
+                     .collect();
+                 list.ResourceBarrier(&to_write);
+-                let [right, up, forward, position] = view.axes();
+-                let frame = crate::fsrfg::Frame {
+-                    swap_chain,
+-                    depth: &inputs.copies.depth,
+-                    vectors: &inputs.copies.vectors,
+-                    picture: &pictures.kept,
+-                    output: &pictures.generated[0],
+-                    size,
+-                    format,
+-                    render: inputs.render,
+-                    jitter: inputs.jitter,
+-                    vectors_scale: inputs.vectors_scale,
+-                    planes: inputs.planes,
+-                    fov: inputs.fov,
+-                    frame_ms,
+-                    reset,
+-                    position,
+-                    up,
+-                    right,
+-                    forward,
++                failure = match &feature.context {
++                    NativeContext::Fsr(ctx) => {
++                        let [right, up, forward, position] = view.axes();
++                        let frame = crate::fsrfg::Frame {
++                            swap_chain,
++                            depth: &inputs.copies.depth,
++                            vectors: &inputs.copies.vectors,
++                            picture: &pictures.kept,
++                            output: &pictures.generated[0],
++                            size,
++                            format,
++                            render: inputs.render,
++                            jitter: inputs.jitter,
++                            vectors_scale: inputs.vectors_scale,
++                            planes: inputs.planes,
++                            fov: inputs.fov,
++                            frame_ms,
++                            reset,
++                            position,
++                            up,
++                            right,
++                            forward,
++                        };
++                        ctx.generate(list, &frame).err()
++                    }
++                    NativeContext::Mvfg(ctx) => {
++                        let frame = crate::mvfg::Frame {
++                            depth: &inputs.copies.depth,
++                            vectors: &inputs.copies.vectors,
++                            picture: &pictures.kept,
++                            outputs: &pictures.generated,
++                            size, format,
++                            render: inputs.vectors_size,
++                            vectors_scale: inputs.vectors_scale,
++                            planes: inputs.planes,
++                            depth_inverted: inputs.depth_inverted,
++                            reset,
++                        };
++                        ctx.generate(list, &frame).err()
++                    }
+                 };
+-                failure = feature.context.generate(list, &frame).err();
+                 let to_show: Vec<_> = pictures
+                     .generated
+                     .iter()
+@@ -1574,7 +1631,7 @@ pub(crate) fn present(
+     if feature.is_none() || failure.is_some() {
+         failed.fetch_add(1, Relaxed);
+         if let Some(why) = failure {
+-            static SAID: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
++            static SAID: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
+             if !SAID[generator.index()].swap(true, Relaxed) {
+                 tracing::error!(
+                     "{} frame generation: {why}; the frame is presented as it is (said once; counted)",
+@@ -2137,7 +2194,14 @@ pub(crate) fn report(frames: f64) {
+     }
+     let take = |v: &AtomicU64| v.swap(0, Relaxed) as f64;
+     let per_second = |v: f64| if seconds > 0.0 { v / seconds } else { 0.0 };
+-    let [dlss, fsr] = [Generator::Dlss, Generator::Fsr].map(|g| g.index());
++    let [dlss, fsr, mvfg] = [Generator::Dlss, Generator::Fsr, Generator::Mvfg].map(|g| g.index());
++    tracing::debug!(
++        "  frame generation by MVFG: per second {:.1} frames generated; per frame of the title {:.2} failed; since \
++         the start {} contexts made",
++        per_second(take(&GENERATED[mvfg])),
++        take(&FAILED[mvfg]) / frames,
++        MVFG_FEATURES.load(Relaxed),
++    );
+     let (presented, title) = (take(&PRESENTED), take(&TITLE_FRAMES));
+     tracing::debug!(
+         "  frame generation {}: per second {:.1} frames generated by DLSS and {:.1} by FSR, {:.1} presented by \
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 321a527..74e11ea 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -15159,6 +15159,7 @@ impl Meter {
+         #[cfg(feature = "diagnostics")]
+         crate::nullviews::line(frames);
+         crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
++        crate::overlay::perf::toolbox_hud(fps, ms);
+         crate::hostmem::second();
+         crate::heaps::second();
+         crate::heapfeed::line(frames);
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index cfe2187..dce8ff0 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -64,6 +64,7 @@ pub mod fsr;
+ pub mod xess;
+ pub mod xefg;
+ mod fsrfg;
++mod mvfg;
+ pub mod capture;
+ pub mod console;
+ pub mod copyback;
+diff --git a/crates/larp-gpu/src/mvfg.hlsl b/crates/larp-gpu/src/mvfg.hlsl
+new file mode 100644
+index 0000000..8552b9a
+--- /dev/null
++++ b/crates/larp-gpu/src/mvfg.hlsl
+@@ -0,0 +1,482 @@
++// mvfg.hlsl - larp's own frame generation from the title's motion vectors and depth (crate::mvfg). Ported from the
++// PS5 frame generator of the same title (ps5-mvfg fork, native/m3b3/mvfg.comp); the rules and their numbers were tuned
++// there against real frames. One source, compiled once per pass with PASS defined.
++//
++// Convention: motion vectors in render pixels after the title's scale, pointing from frame B (the newer, t = 1) to
++// frame A (the older, t = 0): A(p + m(p)) = B(p). Depth is kept as rz, 1 at the near plane and 0 at the far one
++// (the title's own depth where it is inverted, else 1 - depth), so "farther" is "smaller" in every comparison.
++//
++// passes: 1 prep (B's motion dilated by nearest depth), 0 clear (keys and level 0, before each generated frame),
++// 2 scatter keys (B's texels to time t, 2x2 footprint, the nearest wins), 3 scatter motion (the winners),
++// 4 pyramid down (farthest valid child), 5 pyramid up (holes take the parent), 6 resolve at the picture's size.
++
++cbuffer Constants : register(b0)
++{
++    uint2 rsz;      // the size of B's motion and depth in use (render pixels)
++    uint2 rszA;     // A's
++    uint2 osz;      // the picture's size
++    float2 vscale;  // B's motion vectors to render pixels
++    float2 vscaleA; // A's
++    float t;        // this generated frame's time, 0 (A) to 1 (B)
++    uint level;     // passes 4 and 5: the finer level of the two
++    uint flags;
++    float nearp;    // the near and far plane distances
++    float farp;
++    uint pad0;
++};
++
++// flags
++#define F_DEPTH_INVERTED 1u
++#define F_HDR 2u       // the picture is linear scRGB (half float), not display-encoded
++#define F_SHOW_B 4u    // no history (first frame, reset): the generated frame is B
++#define F_NOGAP 8u
++#define F_NOEDGE 16u
++#define F_NOSHADE 32u
++#define F_NOCORE 64u
++#define F_NOBOTH 128u
++#define F_MVFLIP 256u  // the title's vectors point the other way
++#define F_NOFRINGE 0x80000000u
++
++Texture2D<float4> frameA : register(t0);
++Texture2D<float4> frameB : register(t1);
++Texture2D<float4> depthB : register(t2);
++Texture2D<float4> mvB : register(t3);
++Texture2D<float4> depthA : register(t4);
++Texture2D<float4> mvA : register(t5);
++RWTexture2D<float4> dil : register(u0);
++RWBuffer<uint> keys : register(u1);
++RWTexture2D<float4> lvl[7] : register(u2);
++RWTexture2D<float4> outImg : register(u9);
++SamplerState linearClamp : register(s0);
++
++float rz_of(float d) { return (flags & F_DEPTH_INVERTED) != 0u ? d : 1.0 - d; }
++float meters(float rz)
++{
++    const float n = min(nearp, farp), f = max(nearp, farp);
++    const float far_inf = n / max(rz, 1e-9);
++    const float finite = n * f / (n + max(rz, 0.0) * (f - n));
++    return rz <= 0.0 ? 1e5 : ((f > 1e6 || f <= n) ? far_inf : finite);
++}
++float2 mv_of(Texture2D<float4> tex, int2 q, float2 s)
++{
++    const float2 m = tex.Load(int3(q, 0)).xy * s;
++    return (flags & F_MVFLIP) != 0u ? -m : m;
++}
++float rzB(int2 q) { return rz_of(depthB.Load(int3(clamp(q, int2(0, 0), int2(rsz) - 1), 0)).x); }
++float rzA(int2 q) { return rz_of(depthA.Load(int3(clamp(q, int2(0, 0), int2(rszA) - 1), 0)).x); }
++float2 mB(int2 q) { return mv_of(mvB, clamp(q, int2(0, 0), int2(rsz) - 1), vscale); }
++float2 mA(int2 q) { return mv_of(mvA, clamp(q, int2(0, 0), int2(rszA) - 1), vscaleA); }
++
++#if PASS == 1 // ---------------- prep: dilate B's motion by nearest depth ----------------
++[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
++{
++    const int2 o = int2(id.xy);
++    if (o.x >= int(rsz.x) || o.y >= int(rsz.y))
++        return;
++    float bd = -1.0;
++    float2 bm = float2(0.0, 0.0);
++    for (int dy = -1; dy <= 1; ++dy)
++        for (int dx = -1; dx <= 1; ++dx)
++        {
++            const int2 q = o + int2(dx, dy);
++            const float d = rzB(q);
++            if (d > bd)
++            {
++                bd = d;
++                bm = mB(q);
++            }
++        }
++    // An object's edge texels carry a mix of its motion and the background's; they scattered half-way into the gap
++    // beside it as a streak in the object's color. Where something clearly farther is within 2 texels, take, of the
++    // texels about as near as the nearest, the one whose motion differs most from that farther thing's.
++    if (bd > 0.0 && (flags & F_NOEDGE) == 0u)
++    {
++        const int2 DIRS[8] = { int2(1, 0), int2(1, 1), int2(0, 1), int2(-1, 1), int2(-1, 0), int2(-1, -1), int2(0, -1), int2(1, -1) };
++        float2 ms[17];
++        float ds[17];
++        float fd = 1e30;
++        float2 fm = float2(0.0, 0.0);
++        for (int i = 0; i < 17; ++i)
++        {
++            const int2 q = o + (i == 0 ? int2(0, 0) : DIRS[(i - 1) & 7] * (1 + ((i - 1) >> 3)));
++            ms[i] = mB(q);
++            ds[i] = rzB(q);
++            if (i > 0 && max(ds[i], 0.0) < fd)
++            {
++                fd = max(ds[i], 0.0);
++                fm = ms[i];
++            }
++        }
++        const float zn = meters(bd), zf = meters(fd);
++        if (zf > zn * 1.2 + 0.1)
++        {
++            float best = -1.0;
++            for (int j = 0; j < 17; ++j)
++                if (ds[j] > bd * 0.9)
++                {
++                    const float e = length(ms[j] - fm);
++                    if (e > best)
++                    {
++                        best = e;
++                        bm = ms[j];
++                    }
++                }
++        }
++    }
++    dil[o] = float4(bm, max(bd, 0.0), 1.0);
++}
++#elif PASS == 0 // ---------------- clear: keys and level 0 ----------------
++[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
++{
++    const int2 o = int2(id.xy);
++    if (o.x >= int(rsz.x) || o.y >= int(rsz.y))
++        return;
++    keys[uint(o.y) * rsz.x + uint(o.x)] = 0u;
++    lvl[0][o] = float4(0.0, 0.0, 0.0, 0.0);
++}
++#elif PASS == 2 || PASS == 3 // ---------------- scatter: B's texels to their place at time t ----------------
++void splat(float2 pos, uint key, float4 v)
++{
++    const int2 f = int2(floor(pos));
++    for (int j = 0; j < 4; ++j)
++    {
++        const int2 q = f + int2(j & 1, j >> 1);
++        if (q.x < 0 || q.y < 0 || q.x >= int(rsz.x) || q.y >= int(rsz.y))
++            continue;
++        const uint i = uint(q.y) * rsz.x + uint(q.x);
++#if PASS == 2
++        uint was;
++        InterlockedMax(keys[i], key, was);
++#else
++        if (keys[i] == key)
++            lvl[0][q] = v;
++#endif
++    }
++}
++[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
++{
++    const int2 o = int2(id.xy);
++    if (o.x >= int(rsz.x) || o.y >= int(rsz.y))
++        return;
++    const float4 v = dil[o];
++    if (v.w < 0.5)
++        return;
++    // The nearest texel wins a place, but depth is B's, and the road just behind a car has come nearer since the time
++    // being generated: depths within 20 % tie (log steps), and of those the slower texel wins - what stands still on
++    // screen is what was in front.
++    uint key = 1u; // the sky (depth 0) still counts
++    if (v.z > 0.0)
++    {
++        const int q = max(int(floor((log2(v.z) + 40.0) * 3.8018)), 0); // 1 / log2(1.2)
++        key = ((uint(q) << 8) | uint(255 - min(int(length(v.xy)), 255))) + 1u;
++    }
++    splat(float2(o) + (1.0 - t) * v.xy, key, float4(v.xy, v.z, 1.0));
++}
++#elif PASS == 4 // ---------------- pyramid down: each cell = its farthest valid child ----------------
++[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
++{
++    uint sw, sh, dw, dh;
++    lvl[level].GetDimensions(sw, sh);
++    lvl[level + 1].GetDimensions(dw, dh);
++    const int2 o = int2(id.xy);
++    if (o.x >= int(dw) || o.y >= int(dh))
++        return;
++    float4 best = float4(0.0, 0.0, 0.0, 0.0);
++    float bd = 1e30;
++    for (int j = 0; j < 4; ++j)
++    {
++        const int2 q = o * 2 + int2(j & 1, j >> 1);
++        if (q.x >= int(sw) || q.y >= int(sh))
++            continue;
++        const float4 v = lvl[level][q];
++        if (v.w > 0.5 && v.z < bd)
++        {
++            bd = v.z;
++            best = v;
++        }
++    }
++    lvl[level + 1][o] = best;
++}
++#elif PASS == 5 // ---------------- pyramid up: a hole takes its parent ----------------
++[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
++{
++    uint fw, fh, pw, ph;
++    lvl[level].GetDimensions(fw, fh);
++    lvl[level + 1].GetDimensions(pw, ph);
++    const int2 o = int2(id.xy);
++    if (o.x >= int(fw) || o.y >= int(fh))
++        return;
++    if (lvl[level][o].w > 0.5)
++        return;
++    const float4 p = lvl[level + 1][min(o / 2, int2(pw, ph) - 1)];
++    if (p.w > 0.5)
++        lvl[level][o] = float4(p.xyz, 1.0);
++}
++#elif PASS == 6 // ---------------- resolve: the generated frame at time t ----------------
++// Colors are worked on in "8-bit units", 0..255 of a display encoding (as stored for the title's 8-bit pictures, PQ
++// for a linear HDR one), so every threshold means what it meant on the PS5.
++float3 pq_encode(float3 lin)
++{
++    const float3 y = pow(max(lin * (80.0 / 10000.0), 0.0), 0.1593017578);
++    return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375);
++}
++float3 pq_decode(float3 e)
++{
++    const float3 p = pow(max(e, 0.0), 1.0 / 78.84375);
++    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578) * (10000.0 / 80.0);
++}
++float4 enc(float4 c) { return (flags & F_HDR) != 0u ? float4(pq_encode(c.rgb) * 255.0, c.a) : c * 255.0; }
++float4 fetch(Texture2D<float4> s, int2 q) { return enc(s.Load(int3(clamp(q, int2(0, 0), int2(osz) - 1), 0))); }
++float4 bilinear(Texture2D<float4> s, float2 q) { return enc(s.SampleLevel(linearClamp, q / float2(osz), 0.0)); }
++float3 lp5(Texture2D<float4> s, float2 q)
++{
++    const int2 c = int2(q);
++    float3 a = float3(0.0, 0.0, 0.0);
++    for (int k = 0; k < 5; ++k)
++    {
++        const int2 off = k == 0 ? int2(0, 0) : int2((k & 1) != 0 ? 8 : -8, k > 2 ? 8 : -8);
++        a += fetch(s, c + off).rgb;
++    }
++    return a / 5.0;
++}
++float4 out_of(float3 c, float a)
++{
++    if ((flags & F_HDR) != 0u)
++        return float4(pq_decode(c / 255.0), a);
++    return float4(saturate(c / 255.0), a / 255.0);
++}
++// is a texel next to this one clearly nearer than zP? (a background sample taken right beside something nearer
++// carries its color: soft edges)
++bool near_edge(bool inA_, int2 q, float zP)
++{
++    for (int k = 0; k < 4; ++k)
++    {
++        const int2 n = q + (k == 0 ? int2(1, 0) : k == 1 ? int2(-1, 0) : k == 2 ? int2(0, 1) : int2(0, -1));
++        if (meters(inA_ ? rzA(n) : rzB(n)) < zP * 0.8 - 0.1)
++            return true;
++    }
++    return false;
++}
++[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
++{
++    const int2 p = int2(id.xy);
++    if (p.x >= int(osz.x) || p.y >= int(osz.y))
++        return;
++    if ((flags & F_SHOW_B) != 0u)
++    {
++        outImg[p] = frameB.Load(int3(p, 0));
++        return;
++    }
++    const float2 sc = float2(osz) / float2(rsz);
++    const float2 scA = float2(osz) / float2(rszA);
++    const int2 r = clamp(int2(float2(p) / sc), int2(0, 0), int2(rsz) - 1);
++    float4 v = lvl[0][r];
++    // no motion found at any pyramid level (a band wider than the coarsest cell where the scene enters the frame while
++    // turning): B's own motion here
++    if (v.w < 0.5)
++        v = float4(mB(r), rzB(r), 1.0);
++    const bool hole = keys[uint(r.y) * rsz.x + uint(r.x)] == 0u;
++    // A gap because B's part has left the frame, not because something covers it (at speed: a line and a box along the
++    // bottom and right): B's own motion continued past the frame edge, followed back to the last place inside the frame.
++    bool offB = false;
++    if (hole && (flags & F_NOCORE) == 0u)
++    {
++        float2 M = v.xy;
++        const float2 pr = (float2(p) + 0.5) / sc, rlim = float2(rsz);
++        for (int it = 0; it < 4 && !offB; ++it)
++        {
++            const float2 d = (1.0 - t) * M;
++            float2 q = pr - d;
++            const bool out_ = !(all(q >= float2(0.0, 0.0)) && all(q < rlim));
++            if (out_)
++            {
++                float s = 1.0;
++                if (q.x < 0.5)
++                    s = min(s, (pr.x - 0.5) / max(d.x, 1e-3));
++                if (q.x > rlim.x - 0.5)
++                    s = min(s, (pr.x - (rlim.x - 0.5)) / min(d.x, -1e-3));
++                if (q.y < 0.5)
++                    s = min(s, (pr.y - 0.5) / max(d.y, 1e-3));
++                if (q.y > rlim.y - 0.5)
++                    s = min(s, (pr.y - (rlim.y - 0.5)) / min(d.y, -1e-3));
++                q = pr - max(s, 0.0) * d;
++            }
++            const int2 iq = clamp(int2(q), int2(0, 0), int2(rsz) - 1);
++            const float2 n = mB(iq);
++            if (out_ && length(n - M) < 0.25 * length(M) + 2.0)
++            {
++                offB = true;
++                v.xyz = float3(n, rzB(iq));
++            }
++            M = n;
++        }
++    }
++    // A gap (nothing of B lands here: it was hidden in B, so it is background). The pyramid's fill often hands it the
++    // motion of the object that left, a block-shaped ghost beside the character on camera turns. Candidates: that fill,
++    // then A's own motion followed to this place; a candidate is valid when A, where it lands, moves the way it
++    // assumes; of the valid ones the farthest wins.
++    if (hole && !offB && (flags & F_NOGAP) == 0u)
++    {
++        float2 cm = v.xy;
++        float3 best = v.xyz, near_ = v.xyz;
++        float best_z = -1.0, near_r = 1e30;
++        for (int it = 0; it < 5; ++it)
++        {
++            const float2 q = ((float2(p) + 0.5) / sc + t * cm) * (sc / scA);
++            const bool in_ = all(q >= float2(0.0, 0.0)) && all(q < float2(rszA));
++            const int2 iq = clamp(int2(q), int2(0, 0), int2(rszA) - 1);
++            const float2 am = mA(iq);
++            const float ad = rzA(iq);
++            const float rr = length(am - cm);
++            if (in_ && rr < near_r)
++            {
++                near_r = rr;
++                near_ = float3(cm, ad);
++            }
++            if (in_ && rr < max(2.0, 0.25 * length(cm)) && meters(ad) > best_z)
++            {
++                best_z = meters(ad);
++                best = float3(cm, ad);
++            }
++            cm = am;
++        }
++        v.xyz = best_z >= 0.0 ? best : near_;
++    }
++    const float2 m = v.xy * sc;
++    const float2 c = float2(p) + 0.5;
++    const float2 qA = c + t * m;
++    const float2 qB = c - (1.0 - t) * m;
++    const float4 cA = bilinear(frameA, qA);
++    const float4 cB = bilinear(frameB, qB);
++    const float2 lim = float2(osz);
++    const bool inA = all(qA >= float2(0.0, 0.0)) && all(qA < lim);
++    const bool inB = all(qB >= float2(0.0, 0.0)) && all(qB < lim);
++    bool visA = inA;
++    float softA = 1.0; // A's share, lowered step by step as A's own motion disagrees (a hard switch showed as outlines)
++    float2 mA_land = float2(1e4, 1e4); // A's own motion where the A sample lands (unknown: huge)
++    const bool visB0 = !hole && inB;
++    if (visA)
++    {
++        // is the point hidden in A by something nearer, or did A show something much farther there?
++        const int2 ra = clamp(int2(qA / scA), int2(0, 0), int2(rszA) - 1);
++        mA_land = mA(ra);
++        const float zA = meters(rzA(ra)), zP = meters(v.z);
++        // the far limit grows with the motion: a road rushing at the camera is 2-3 m farther in A than in B
++        const float far_k = (flags & F_NOCORE) == 0u ? length(m) / 150.0 : 0.0;
++        visA = zA > zP * 0.97 - 0.05 && zA < zP * (1.3 + far_k) + 1.0;
++        // a car's bumper and the road under it are almost equally far: compare A's own motion there too
++        if (visA && visB0)
++        {
++            const float lim_m = max(4.0, 0.6 * length(v.xy));
++            softA = 1.0 - saturate((length(mA_land - v.xy) - lim_m) / (0.5 * lim_m));
++        }
++    }
++    const float dA0 = rzA(int2(float2(p) / scA));
++    bool visB = visB0;
++    // the character's outline as a hairline in the sky on both sides on camera turns: one sample lands right beside
++    // the character in its frame and carries the soft edge; the other frame has a clean sample: use that one alone
++    if (visA && visB && (flags & F_NOFRINGE) == 0u)
++    {
++        const float zE = meters(v.z);
++        const bool eA = near_edge(true, int2(qA / scA), zE);
++        const bool eB = near_edge(false, int2(qB / sc), zE);
++        if (eA && !eB)
++            visA = false;
++        else if (eB && !eA)
++            visB = false;
++    }
++    // near the edge of the frame a sample fades out, so the line where one frame stops having the scene does not show
++    const float few = (flags & F_NOCORE) == 0u ? 200.0 : 48.0;
++    const float fA = saturate(min(min(qA.x, lim.x - qA.x), min(qA.y, lim.y - qA.y)) / few);
++    const float fB = saturate(min(min(qB.x, lim.x - qB.x), min(qB.y, lim.y - qB.y)) / few);
++    const float shA = visA ? (1.0 - t) * softA * max(fA, 0.02) : 0.0;
++    const float shB = visB ? t * max(fB, 0.02) : 0.0;
++    // neither usable: if only one of the two samples is inside the frame, take that one
++    const float wNone = inA != inB ? (inA ? 1.0 : 0.0) : 1.0 - t;
++    const float wA = (shA + shB) > 0.0 ? shA / (shA + shB) : wNone;
++    float4 o = cA * wA + cB * (1.0 - wA);
++    const float4 a0 = fetch(frameA, p), b0 = fetch(frameB, p);
++    const float3 dd = abs(a0.rgb - b0.rgb);
++    const float du = max(dd.r, max(dd.g, dd.b));
++    // Shading that stays in place on screen while the ground under it moves (the car's shadow, its contact strip): the
++    // title's motion is the ground's, so the warp carries lit road into the shadow and the dark strip down the road.
++    // Where only one frame gives the sample, or the two disagree, and the same place is about equally bright in both
++    // real frames, take that place itself.
++    if ((flags & F_NOSHADE) == 0u)
++    {
++        bool want = false;
++        float kdis = 1.0;
++        if (visA && visB && wA > 0.05 && wA < 0.95 && (flags & (F_NOCORE | F_NOBOTH)) == 0u)
++        {
++            const float3 dw3 = abs(cA.rgb - cB.rgb);
++            kdis = saturate((max(dw3.r, max(dw3.g, dw3.b)) - 10.0) / 10.0);
++            if (min(fA, fB) < 1.0)
++                kdis = max(kdis, saturate((abs(wA - 0.5) * 2.0 - 0.1) / 0.8));
++            want = kdis > 0.0;
++        }
++        else if (wA <= 0.05 && !hole && inA && inB)
++            want = length(mA_land) * sc.x < 16.0;
++        else if (wA >= 0.95 && hole && inA)
++        {
++            want = !inB;
++            if (inB)
++            {
++                const float2 mBq = mB(int2(qB / sc));
++                want = length(mBq - v.xy) < 0.35 * length(v.xy) + 2.0;
++                // B moves faster there than the guess: followed with B's own motion, this place is past the frame edge
++                if (!want && (flags & F_NOCORE) == 0u)
++                {
++                    const float2 u = c - (1.0 - t) * mBq * sc;
++                    want = !(all(u >= float2(0.0, 0.0)) && all(u < lim));
++                }
++            }
++        }
++        if (want)
++        {
++            const float3 A0 = lp5(frameA, float2(p)), B0 = lp5(frameB, float2(p));
++            const float3 d0 = abs(A0 - B0);
++            const float kst = kdis * (1.0 - saturate((max(d0.r, max(d0.g, d0.b)) - 6.0) / 6.0));
++            if (kst > 0.0 && (flags & F_NOCORE) == 0u)
++                o.rgb = lerp(o.rgb, a0.rgb * (1.0 - t) + b0.rgb * t, kst);
++            else if (kst > 0.0)
++            {
++                const float3 Aw = lp5(frameA, qA), Bw = lp5(frameB, qB);
++                o.rgb = clamp(o.rgb + kst * ((A0 * (1.0 - t) + B0 * t) - (Aw * wA + Bw * (1.0 - wA))), 0.0, 255.0);
++            }
++        }
++    }
++    // B's part is past the frame edge and A, where the sample lands, shows something that stands still on screen (the
++    // car): neither frame has this place, so the same place in both
++    if (offB && inA && length(mA_land) * sc.x < 24.0 && length(mA_land - v.xy) > 0.6 * length(v.xy))
++        o = a0 * (1.0 - t) + b0 * t;
++    // a thin near thing (a pole, a wire) passing between its places in A and B: both frames show the far background
++    const float z0 = min(meters(dA0), meters(rzB(r)));
++    const bool thin = visA && visB && z0 > 15.0 && meters(v.z) < z0 * 0.9;
++    // text that is not in the title's interface plane (subtitles): the place and at least three of its four neighbors
++    // 2 px away unchanged between A and B
++    bool text_here = false;
++    if (du < 2.5 && length(m) > 2.0 && !thin)
++    {
++        int ns = 0;
++        for (int k = 0; k < 4; ++k)
++        {
++            const int2 n = p + (k == 0 ? int2(2, 0) : k == 1 ? int2(-2, 0) : k == 2 ? int2(0, 2) : int2(0, -2));
++            const float3 dn = abs(fetch(frameA, n).rgb - fetch(frameB, n).rgb);
++            ns += max(dn.r, max(dn.g, dn.b)) < 2.5 ? 1 : 0;
++        }
++        text_here = ns >= 3;
++    }
++    if (text_here)
++        o = (a0 + b0) * 0.5;
++    // overlays the vectors do not describe: both warped samples valid but clearly disagreeing while the same place
++    // barely changed -> the same place
++    else if (visA && visB && !thin)
++    {
++        const float3 dwv = abs(cA.rgb - cB.rgb);
++        const float dw = max(dwv.r, max(dwv.g, dwv.b));
++        if (du < 0.25 * dw && du < 24.0 && dw > 48.0)
++            o = a0 * (1.0 - t) + b0 * t;
++    }
++    outImg[p] = out_of(o.rgb, b0.a);
++}
++#endif
+diff --git a/crates/larp-gpu/src/mvfg.rs b/crates/larp-gpu/src/mvfg.rs
+new file mode 100644
+index 0000000..ecc8f62
+--- /dev/null
++++ b/crates/larp-gpu/src/mvfg.rs
+@@ -0,0 +1,580 @@
++//! The layer's own frame generation from the title's motion vectors and depth: the third of [`crate::dlssfg`]'s
++//! generators, beside NVIDIA's and AMD's. It needs neither vendor's runtime, so it runs on any card, and it generates
++//! one, two or three frames to each of the title's (2x to 4x).
++//!
++//! Ported from the frame generator written for the PS5 version of the same title (`mvfg.hlsl` says where from). Its
++//! rules were tuned there against real frames: B's texels are carried to the time being generated (the nearest wins a
++//! place), the gaps that leaves get their motion from a pyramid fill checked against A's own motion, and each pixel of
++//! the generated frame is taken from A and B where both see it, from the one that does where only one does, and from
++//! the same place in both where the title's motion does not describe what is shown (shading that stays in place on
++//! screen, text outside the interface plane).
++//!
++//! It is given what FSR's generation is given ([`Frame`]) and keeps the rest itself: the frame before's picture,
++//! depth and motion vectors, copied at the end of each generation into textures of its own. The first frame after it
++//! is made, or after a reset, has no frame before: the generated frames are the title's picture.
++//!
++//! The passes are recorded on [`crate::dlssfg`]'s list, with a root signature, pipelines and a shader-visible heap of
++//! their own; the shaders are compiled by `D3DCompile` when the first context is made (`crate::host::compile`,
++//! cs_5_1). A failure there makes no context, and [`crate::dlssfg`] says why.
++
++use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++use std::sync::{Mutex, OnceLock};
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::*;
++
++use crate::host::transition;
++
++const SOURCE: &str = include_str!("mvfg.hlsl");
++
++/// The most frames generated to one of the title's.
++pub(crate) const MOST: u32 = 3;
++
++/// Pyramid levels below the render size (7 textures in all).
++const LEVELS: usize = 6;
++
++/// Descriptors in one generated frame's table: t0-t5, then u0 (dilated motion), u1 (keys), u2-u8 (the levels),
++/// u9 (the output).
++const TABLE: u32 = 16;
++const SRVS: u32 = 6;
++
++/// Tables in our heap, used as a ring: each lasts until its list has run.
++const TABLES: u32 = 96;
++
++/// The constants' 32-bit values (`Constants` in the shader).
++const CONSTANTS: u32 = 16;
++
++/// The passes, by the shader's PASS number.
++const CLEAR: usize = 0;
++const PREP: usize = 1;
++const KEYS: usize = 2;
++const SCATTER: usize = 3;
++const DOWN: usize = 4;
++const UP: usize = 5;
++const RESOLVE: usize = 6;
++const PASSES: usize = 7;
++
++// The shader's flags.
++const F_DEPTH_INVERTED: u32 = 1;
++const F_HDR: u32 = 2;
++const F_SHOW_B: u32 = 4;
++
++/// The rules turned off for comparing, as the shader's flag bits: `LARP_MVFG_OFF`, names separated by commas
++/// (nogap, noedge, noshade, nocore, noboth, nofringe), and `mvflip` for vectors that point the other way.
++fn switches() -> u32 {
++    static FLAGS: OnceLock<u32> = OnceLock::new();
++    *FLAGS.get_or_init(|| {
++        let Ok(list) = std::env::var("LARP_MVFG_OFF") else { return 0 };
++        let mut flags = 0;
++        for name in list.split(',').map(str::trim) {
++            flags |= match name {
++                "nogap" => 8,
++                "noedge" => 16,
++                "noshade" => 32,
++                "nocore" => 64,
++                "noboth" => 128,
++                "mvflip" => 256,
++                "nofringe" => 0x8000_0000,
++                _ => 0,
++            };
++        }
++        if flags != 0 {
++            tracing::info!(flags = format_args!("{flags:#x}"), "MVFG frame generation: rules off by LARP_MVFG_OFF={list}");
++        }
++        flags
++    })
++}
++
++/// `Constants` in the shader.
++#[repr(C)]
++#[derive(Clone, Copy, Default)]
++struct Constants {
++    rsz: [u32; 2],
++    rsz_a: [u32; 2],
++    osz: [u32; 2],
++    vscale: [f32; 2],
++    vscale_a: [f32; 2],
++    t: f32,
++    level: u32,
++    flags: u32,
++    near: f32,
++    far: f32,
++    pad: u32,
++}
++const _: () = assert!(size_of::<Constants>() == CONSTANTS as usize * 4);
++
++/// What one generation is given.
++pub(crate) struct Frame<'a> {
++    /// Our copies of the frame's depth and motion vectors, in the state of a shader's read outside the pixel stage.
++    pub depth: &'a ID3D12Resource,
++    pub vectors: &'a ID3D12Resource,
++    /// The title's picture, in the same state; and the generated ones' textures, in the state of unordered access.
++    /// Each is left as it was.
++    pub picture: &'a ID3D12Resource,
++    pub outputs: &'a [ID3D12Resource],
++    pub size: [u32; 2],
++    pub format: DXGI_FORMAT,
++    /// The part of the depth and motion vectors in use, and the vectors' scale to its pixels.
++    pub render: [u32; 2],
++    pub vectors_scale: [f32; 2],
++    /// The two plane distances, in the title's order.
++    pub planes: [f32; 2],
++    pub depth_inverted: bool,
++    pub reset: bool,
++}
++
++/// The root signature, the pipelines and the heap, made once for the run.
++struct Shared {
++    root: ID3D12RootSignature,
++    pipelines: Vec<ID3D12PipelineState>,
++    views: ID3D12DescriptorHeap,
++    cpu: usize,
++    gpu: u64,
++    step: u32,
++    next: AtomicU32,
++}
++
++// SAFETY: D3D12 objects are free-threaded.
++unsafe impl Send for Shared {}
++// SAFETY: as above.
++unsafe impl Sync for Shared {}
++
++fn shared(device: &ID3D12Device) -> Result<&'static Shared, String> {
++    static SHARED: OnceLock<Result<Shared, String>> = OnceLock::new();
++    SHARED.get_or_init(|| Shared::new(device)).as_ref().map_err(Clone::clone)
++}
++
++impl Shared {
++    fn new(device: &ID3D12Device) -> Result<Shared, String> {
++        let range = |kind, count, at| D3D12_DESCRIPTOR_RANGE {
++            RangeType: kind,
++            NumDescriptors: count,
++            BaseShaderRegister: 0,
++            RegisterSpace: 0,
++            OffsetInDescriptorsFromTableStart: at,
++        };
++        let ranges = [
++            range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, SRVS, 0),
++            range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, TABLE - SRVS, SRVS),
++        ];
++        let params = [
++            crate::host::root_param_constants(0, CONSTANTS),
++            D3D12_ROOT_PARAMETER {
++                ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
++                Anonymous: D3D12_ROOT_PARAMETER_0 {
++                    DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
++                        NumDescriptorRanges: ranges.len() as u32,
++                        pDescriptorRanges: ranges.as_ptr(),
++                    },
++                },
++                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++            },
++        ];
++        let sampler = D3D12_STATIC_SAMPLER_DESC {
++            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
++            AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
++            AddressV: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
++            AddressW: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
++            ComparisonFunc: D3D12_COMPARISON_FUNC_NEVER,
++            MaxLOD: f32::MAX,
++            ShaderRegister: 0,
++            RegisterSpace: 0,
++            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++            ..Default::default()
++        };
++        let desc = D3D12_ROOT_SIGNATURE_DESC {
++            NumParameters: params.len() as u32,
++            pParameters: params.as_ptr(),
++            NumStaticSamplers: 1,
++            pStaticSamplers: &sampler,
++            Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
++        };
++        let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
++        // SAFETY: the description points at the live parameters, ranges and sampler; the blob's bytes are used
++        // before it is dropped; plain heap creation and queries.
++        let (root, views) = unsafe {
++            let mut blob: Option<windows::Win32::Graphics::Direct3D::ID3DBlob> = None;
++            D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &mut blob, None)
++                .map_err(|e| format!("its root signature ({e})"))?;
++            let blob = blob.ok_or("its root signature (no blob)")?;
++            let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
++            let root: ID3D12RootSignature =
++                device.CreateRootSignature(0, bytes).map_err(|e| format!("its root signature ({e})"))?;
++            let views: ID3D12DescriptorHeap = device
++                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
++                    Type: kind,
++                    NumDescriptors: TABLE * TABLES,
++                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
++                    NodeMask: 0,
++                })
++                .map_err(|e| format!("its heap ({e})"))?;
++            (root, views)
++        };
++        let started = std::time::Instant::now();
++        let mut pipelines = Vec::with_capacity(PASSES);
++        for pass in 0..PASSES {
++            let source = format!("#define PASS {pass}\n{SOURCE}");
++            let code = crate::host::compile(&source, windows::core::s!("main"), windows::core::s!("cs_5_1"))
++                .map_err(|e| format!("its pass {pass} did not compile ({e})"))?;
++            // SAFETY: the description points at the live code and root signature through the call.
++            let pso = unsafe {
++                device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
++                    pRootSignature: std::mem::transmute_copy(&root),
++                    CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
++                    ..Default::default()
++                })
++            }
++            .map_err(|e| format!("its pass {pass}'s pipeline ({e})"))?;
++            pipelines.push(pso);
++        }
++        tracing::info!(ms = started.elapsed().as_millis() as u64, "MVFG frame generation: {PASSES} passes compiled");
++        // SAFETY: plain queries of a live heap and device.
++        unsafe {
++            Ok(Shared {
++                cpu: views.GetCPUDescriptorHandleForHeapStart().ptr,
++                gpu: views.GetGPUDescriptorHandleForHeapStart().ptr,
++                step: device.GetDescriptorHandleIncrementSize(kind),
++                views,
++                root,
++                pipelines,
++                next: AtomicU32::new(0),
++            })
++        }
++    }
++}
++
++/// The frame before: our copies of its picture, depth and motion vectors, the part of the latter in use and their
++/// scale; `valid` once a generation has copied them.
++struct History {
++    picture: ID3D12Resource,
++    depth: Option<ID3D12Resource>,
++    vectors: Option<ID3D12Resource>,
++    render: [u32; 2],
++    vectors_scale: [f32; 2],
++    valid: bool,
++}
++
++/// A frame generation context: for pictures of one size and format, and inputs of one render size at most.
++pub(crate) struct Context {
++    size: [u32; 2],
++    format: DXGI_FORMAT,
++    render: [u32; 2],
++    dilated: ID3D12Resource,
++    keys: ID3D12Resource,
++    levels: Vec<ID3D12Resource>,
++    level_size: Vec<[u32; 2]>,
++    history: Mutex<History>,
++    /// The card memory it took, in bytes.
++    pub(crate) memory: u64,
++}
++
++// SAFETY: D3D12 objects are free-threaded; the history is behind its lock.
++unsafe impl Send for Context {}
++// SAFETY: as above.
++unsafe impl Sync for Context {}
++
++fn heap_default() -> D3D12_HEAP_PROPERTIES {
++    D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() }
++}
++
++fn make_resource(desc: &D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES, what: &str) -> Result<ID3D12Resource, String> {
++    let host = crate::host::host().ok_or("no host device")?;
++    let heap = heap_default();
++    let mut made: Option<ID3D12Resource> = None;
++    // SAFETY: plain creation of a resource.
++    unsafe { host.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, desc, state, None, &mut made) }
++        .map_err(|e| format!("{what} could not be made ({e})"))?;
++    let made = made.ok_or_else(|| format!("{what} could not be made"))?;
++    crate::hostmem::committed(crate::hostmem::Pool::FrameGen, &heap, &made);
++    Ok(made)
++}
++
++fn texture_desc(size: [u32; 2], format: DXGI_FORMAT, flags: D3D12_RESOURCE_FLAGS) -> D3D12_RESOURCE_DESC {
++    D3D12_RESOURCE_DESC {
++        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++        Width: u64::from(size[0].max(1)),
++        Height: size[1].max(1),
++        DepthOrArraySize: 1,
++        MipLevels: 1,
++        Format: format,
++        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++        Flags: flags,
++        ..Default::default()
++    }
++}
++
++/// The state our history copies rest in: a shader's read outside the pixel stage, as the inputs.
++const HISTORY_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++
++/// A format a shader can read a texture of `format` through: depth formats and typeless ones by their data.
++fn read_format(format: DXGI_FORMAT) -> DXGI_FORMAT {
++    match format {
++        DXGI_FORMAT_D32_FLOAT | DXGI_FORMAT_R32_TYPELESS => DXGI_FORMAT_R32_FLOAT,
++        DXGI_FORMAT_D32_FLOAT_S8X24_UINT | DXGI_FORMAT_R32G8X24_TYPELESS => DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
++        DXGI_FORMAT_D24_UNORM_S8_UINT | DXGI_FORMAT_R24G8_TYPELESS => DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
++        DXGI_FORMAT_D16_UNORM | DXGI_FORMAT_R16_TYPELESS => DXGI_FORMAT_R16_UNORM,
++        DXGI_FORMAT_R16G16_TYPELESS => DXGI_FORMAT_R16G16_FLOAT,
++        DXGI_FORMAT_R32G32_TYPELESS => DXGI_FORMAT_R32G32_FLOAT,
++        DXGI_FORMAT_R16G16B16A16_TYPELESS => DXGI_FORMAT_R16G16B16A16_FLOAT,
++        DXGI_FORMAT_R8G8B8A8_TYPELESS => DXGI_FORMAT_R8G8B8A8_UNORM,
++        DXGI_FORMAT_B8G8R8A8_TYPELESS => DXGI_FORMAT_B8G8R8A8_UNORM,
++        DXGI_FORMAT_R10G10B10A2_TYPELESS => DXGI_FORMAT_R10G10B10A2_UNORM,
++        other => other,
++    }
++}
++
++/// A format the generated pictures can be written through (no sRGB storage).
++fn write_format(format: DXGI_FORMAT) -> DXGI_FORMAT {
++    match read_format(format) {
++        DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => DXGI_FORMAT_R8G8B8A8_UNORM,
++        DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => DXGI_FORMAT_B8G8R8A8_UNORM,
++        other => other,
++    }
++}
++
++impl Context {
++    /// A context for pictures of `size` and `format`, from inputs of `render` at most.
++    pub(crate) fn make(size: [u32; 2], format: DXGI_FORMAT, render: [u32; 2]) -> Result<Context, String> {
++        let host = crate::host::host().ok_or("no host device")?;
++        shared(&host.device)?;
++        let uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
++        let state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
++        let dilated = make_resource(&texture_desc(render, DXGI_FORMAT_R16G16B16A16_FLOAT, uav), state, "the dilated motion")?;
++        let elements = u64::from(render[0].max(1)) * u64::from(render[1].max(1));
++        let keys_desc = D3D12_RESOURCE_DESC {
++            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
++            Width: elements * 4,
++            Height: 1,
++            DepthOrArraySize: 1,
++            MipLevels: 1,
++            Format: DXGI_FORMAT_UNKNOWN,
++            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
++            Flags: uav,
++            ..Default::default()
++        };
++        let keys = make_resource(&keys_desc, state, "the scatter keys")?;
++        let mut levels = Vec::with_capacity(LEVELS + 1);
++        let mut level_size = Vec::with_capacity(LEVELS + 1);
++        let mut s = render;
++        for l in 0..=LEVELS {
++            if l > 0 {
++                s = [s[0].div_ceil(2).max(1), s[1].div_ceil(2).max(1)];
++            }
++            levels.push(make_resource(&texture_desc(s, DXGI_FORMAT_R16G16B16A16_FLOAT, uav), state, "a motion level")?);
++            level_size.push(s);
++        }
++        let picture = make_resource(&texture_desc(size, format, D3D12_RESOURCE_FLAG_NONE), HISTORY_REST, "the picture before")?;
++        let memory = 8 * u64::from(render[0]) * u64::from(render[1]) * 2 + elements * 4 + 4 * u64::from(size[0]) * u64::from(size[1]);
++        Ok(Context {
++            size,
++            format,
++            render,
++            dilated,
++            keys,
++            levels,
++            level_size,
++            history: Mutex::new(History {
++                picture,
++                depth: None,
++                vectors: None,
++                render: [0, 0],
++                vectors_scale: [0.0, 0.0],
++                valid: false,
++            }),
++            memory,
++        })
++    }
++
++    /// Records the generation of `f.outputs.len()` frames between the frame before and `f`'s picture on `list`,
++    /// at even steps; Err: what failed.
++    pub(crate) fn generate(&self, list: &ID3D12GraphicsCommandList, f: &Frame) -> Result<(), String> {
++        let host = crate::host::host().ok_or("no host device")?;
++        let device = &host.device;
++        let shared = shared(device)?;
++        if f.size != self.size || f.format != self.format || f.render[0] > self.render[0] || f.render[1] > self.render[1] {
++            return Err(format!(
++                "the frame ({}x{} format {}, render {}x{}) does not fit the context",
++                f.size[0], f.size[1], f.format.0, f.render[0], f.render[1]
++            ));
++        }
++        let count = f.outputs.len().min(MOST as usize);
++        if count == 0 {
++            return Ok(());
++        }
++        let mut history = self.history.lock().unwrap_or_else(|e| e.into_inner());
++        // Our copies of the frame's depth and motion vectors for the next generation: like the inputs, made again
++        // when theirs change.
++        let like = |r: &ID3D12Resource| {
++            // SAFETY: a live resource.
++            let mut d = unsafe { r.GetDesc() };
++            d.Alignment = 0;
++            d.Flags &= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
++            d
++        };
++        let fits = |ours: &Option<ID3D12Resource>, theirs: &ID3D12Resource| {
++            ours.as_ref().is_some_and(|o| {
++                // SAFETY: live resources.
++                let (a, b) = unsafe { (o.GetDesc(), theirs.GetDesc()) };
++                (a.Width, a.Height, a.Format) == (b.Width, b.Height, b.Format)
++            })
++        };
++        if !fits(&history.depth, f.depth) || !fits(&history.vectors, f.vectors) {
++            history.depth = Some(make_resource(&like(f.depth), HISTORY_REST, "the depth before")?);
++            history.vectors = Some(make_resource(&like(f.vectors), HISTORY_REST, "the motion vectors before")?);
++            history.valid = false;
++        }
++        let (Some(depth_a), Some(vectors_a)) = (history.depth.clone(), history.vectors.clone()) else {
++            return Err("no copies of the frame before".to_owned());
++        };
++        let show_b = !history.valid || f.reset;
++        let mut flags = switches();
++        if f.depth_inverted {
++            flags |= F_DEPTH_INVERTED;
++        }
++        if read_format(f.format) == DXGI_FORMAT_R16G16B16A16_FLOAT {
++            flags |= F_HDR;
++        }
++        if show_b {
++            flags |= F_SHOW_B;
++        }
++        let a_render = if history.valid { history.render } else { f.render };
++        let a_scale = if history.valid { history.vectors_scale } else { f.vectors_scale };
++        let base = Constants {
++            rsz: [f.render[0].max(1), f.render[1].max(1)],
++            rsz_a: [a_render[0].max(1), a_render[1].max(1)],
++            osz: f.size,
++            vscale: f.vectors_scale,
++            vscale_a: a_scale,
++            t: 0.5,
++            level: 0,
++            flags,
++            near: f.planes[0],
++            far: f.planes[1],
++            pad: 0,
++        };
++
++        // The tables: one per generated frame, alike but for the output.
++        let first = shared.next.fetch_add(count as u32, Relaxed);
++        let srv = |resource: &ID3D12Resource, format: DXGI_FORMAT, at: D3D12_CPU_DESCRIPTOR_HANDLE| {
++            let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
++                Format: read_format(format),
++                ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
++                Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++                Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
++                    Texture2D: D3D12_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1, ..Default::default() },
++                },
++            };
++            // SAFETY: a live resource and a slot of our heap.
++            unsafe { device.CreateShaderResourceView(resource, Some(&desc), at) };
++        };
++        let uav_tex = |resource: &ID3D12Resource, format: DXGI_FORMAT, at: D3D12_CPU_DESCRIPTOR_HANDLE| {
++            let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
++                Format: format,
++                ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
++                Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_UAV { MipSlice: 0, PlaneSlice: 0 } },
++            };
++            // SAFETY: a live resource and a slot of our heap.
++            unsafe { device.CreateUnorderedAccessView(resource, None::<&ID3D12Resource>, Some(&desc), at) };
++        };
++        let format_of = |r: &ID3D12Resource| {
++            // SAFETY: a live resource.
++            unsafe { r.GetDesc() }.Format
++        };
++        let mut tables = Vec::with_capacity(count);
++        for k in 0..count {
++            let slot = (first + k as u32) % TABLES * TABLE;
++            let cpu = |at: u32| D3D12_CPU_DESCRIPTOR_HANDLE { ptr: shared.cpu + ((slot + at) * shared.step) as usize };
++            srv(&history.picture, f.format, cpu(0));
++            srv(f.picture, f.format, cpu(1));
++            srv(f.depth, format_of(f.depth), cpu(2));
++            srv(f.vectors, format_of(f.vectors), cpu(3));
++            srv(&depth_a, format_of(&depth_a), cpu(4));
++            srv(&vectors_a, format_of(&vectors_a), cpu(5));
++            uav_tex(&self.dilated, DXGI_FORMAT_R16G16B16A16_FLOAT, cpu(6));
++            let keys = D3D12_UNORDERED_ACCESS_VIEW_DESC {
++                Format: DXGI_FORMAT_R32_UINT,
++                ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
++                Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
++                    Buffer: D3D12_BUFFER_UAV {
++                        FirstElement: 0,
++                        NumElements: self.render[0].max(1) * self.render[1].max(1),
++                        ..Default::default()
++                    },
++                },
++            };
++            // SAFETY: a live buffer and a slot of our heap.
++            unsafe { device.CreateUnorderedAccessView(&self.keys, None::<&ID3D12Resource>, Some(&keys), cpu(7)) };
++            for (l, level) in self.levels.iter().enumerate() {
++                uav_tex(level, DXGI_FORMAT_R16G16B16A16_FLOAT, cpu(8 + l as u32));
++            }
++            uav_tex(&f.outputs[k], write_format(f.format), cpu(15));
++            tables.push(D3D12_GPU_DESCRIPTOR_HANDLE { ptr: shared.gpu + u64::from(slot * shared.step) });
++        }
++
++        let groups = |s: [u32; 2]| (s[0].div_ceil(8), s[1].div_ceil(8));
++        let all_uav = D3D12_RESOURCE_BARRIER {
++            Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
++            Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++            Anonymous: D3D12_RESOURCE_BARRIER_0 {
++                UAV: std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER { pResource: std::mem::ManuallyDrop::new(None) }),
++            },
++        };
++        // SAFETY: an open list; our heap, root signature and pipelines, live for the run; tables written above;
++        // resources that live at least as long as the list (the context's, kept by the caller until its lists have
++        // run; the caller's inputs and pictures, likewise).
++        unsafe {
++            let dispatch = |pass: usize, table: D3D12_GPU_DESCRIPTOR_HANDLE, c: &Constants, size: [u32; 2]| {
++                list.SetPipelineState(&shared.pipelines[pass]);
++                list.SetComputeRoot32BitConstants(0, CONSTANTS, (c as *const Constants).cast(), 0);
++                list.SetComputeRootDescriptorTable(1, table);
++                let (x, y) = groups(size);
++                list.Dispatch(x, y, 1);
++                list.ResourceBarrier(std::slice::from_ref(&all_uav));
++            };
++            list.SetDescriptorHeaps(&[Some(shared.views.clone())]);
++            list.SetComputeRootSignature(&shared.root);
++            if !show_b {
++                dispatch(PREP, tables[0], &base, f.render);
++            }
++            for (k, &table) in tables.iter().enumerate() {
++                let mut c = base;
++                c.t = (k + 1) as f32 / (count + 1) as f32;
++                if !show_b {
++                    dispatch(CLEAR, table, &c, f.render);
++                    dispatch(KEYS, table, &c, f.render);
++                    dispatch(SCATTER, table, &c, f.render);
++                    for l in 0..LEVELS {
++                        c.level = l as u32;
++                        dispatch(DOWN, table, &c, self.level_size[l + 1]);
++                    }
++                    for l in (0..LEVELS).rev() {
++                        c.level = l as u32;
++                        dispatch(UP, table, &c, self.level_size[l]);
++                    }
++                    c.level = 0;
++                }
++                dispatch(RESOLVE, table, &c, f.size);
++            }
++            // This frame becomes the frame before.
++            let copy = |from: &ID3D12Resource, to: &ID3D12Resource| {
++                list.ResourceBarrier(&[
++                    transition(from, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE),
++                    transition(to, HISTORY_REST, D3D12_RESOURCE_STATE_COPY_DEST),
++                ]);
++                list.CopyResource(to, from);
++                list.ResourceBarrier(&[
++                    transition(from, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
++                    transition(to, D3D12_RESOURCE_STATE_COPY_DEST, HISTORY_REST),
++                ]);
++            };
++            copy(f.picture, &history.picture);
++            copy(f.depth, &depth_a);
++            copy(f.vectors, &vectors_a);
++        }
++        history.render = f.render;
++        history.vectors_scale = f.vectors_scale;
++        history.valid = true;
++        Ok(())
++    }
++}
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 9e8df02..6faa655 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -652,15 +652,17 @@ fn raster(panel: &Panel, look: Look) -> Picture {
+         fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
+     }
+     for (column, top, big, text, colour) in texts {
+-        for (i, c) in text.chars().enumerate() {
+-            let column = column + i as u32 * big;
+-            if column + big > u32::from(panel.columns) {
++        let mut next = column;
++        for c in text.chars() {
++            let column = next;
++            next += big * if c.is_ascii() { 1 } else { 2 };
++            if next > u32::from(panel.columns) {
+                 break;
+             }
+             if c == ' ' {
+                 continue;
+             }
+-            let glyph = font::glyph(c);
++            let glyph = font::wide_glyph(c);
+             let left = look.margin + column * CELL_W + big;
+             // The picture's pixels for one of the glyph's.
+             let k = look.scale * big as f32;
+diff --git a/crates/larp-gpu/src/overlay/font.rs b/crates/larp-gpu/src/overlay/font.rs
+index 3e741f3..2a8397a 100644
+--- a/crates/larp-gpu/src/overlay/font.rs
++++ b/crates/larp-gpu/src/overlay/font.rs
+@@ -173,3 +173,11 @@ pub(crate) fn glyph(c: char) -> [[bool; 2 * WIDTH]; 2 * HEIGHT] {
+     }
+     out
+ }
++
++pub(crate) fn wide_glyph(c: char) -> [[bool; 16]; 18] {
++    if let Ok(i) = ZH_GLYPHS.binary_search_by_key(&c, |x| x.0) {
++        return ZH_GLYPHS[i].1.map(|r| std::array::from_fn(|x| r & (1 << (15-x)) != 0));
++    }
++    glyph(c).map(|row| std::array::from_fn(|x| x < row.len() && row[x]))
++}
++include!("zh_glyphs.rs");
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index a455932..de5f2b8 100644
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -950,3 +950,23 @@ mod sampler {
+         }
+     }
+ }
++
++pub(crate) fn toolbox_hud(fps: f64, ms: f64) {
++    use std::sync::{Mutex, OnceLock};
++    use std::time::Instant;
++    static ENABLE: OnceLock<bool> = OnceLock::new();
++    static LAST: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
++    if !*ENABLE.get_or_init(|| std::env::var("VODKA_TOOLBOX_HUD").as_deref() == Ok("1")) { return; }
++    let now = Instant::now();
++    let count = PRESENTS.load(Ordering::Relaxed);
++    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some((at, before)) = last.replace((now, count)) {
++        let dt = now.duration_since(at).as_secs_f64();
++        if dt > 0.0 && dt < 10.0 && fps.is_finite() && fps > 0.0 {
++            let displayed = count.saturating_sub(before) as f64 / dt;
++            let fg = crate::dlssfg::running().map(|g| g.name()).unwrap_or("none");
++            let output = if crate::dlssfg::generated_each() > 0 { displayed } else { 0.0 };
++            tracing::info!("LARP_HUD base={fps:.2} display={output:.2} ms={ms:.2} fg={fg} measured=present");
++        }
++    }
++}
+diff --git a/crates/larp-gpu/src/overlay/zh_glyphs.rs b/crates/larp-gpu/src/overlay/zh_glyphs.rs
+new file mode 100644
+index 0000000..4b41886
+--- /dev/null
++++ b/crates/larp-gpu/src/overlay/zh_glyphs.rs
+@@ -0,0 +1,196 @@
++static ZH_GLYPHS: &[(char, [u16; 18])] = &[
++('。', [0,0,0,0,0,0,0,0,0,0,0,0,0,24576,45056,45056,24576,0]),
++('一', [0,0,0,0,0,0,0,0,0,65532,0,0,0,0,0,0,0,0]),
++('上', [0,0,0,1536,1536,1536,1536,2040,1536,1536,1536,1536,1536,1536,1536,65532,0,0]),
++('下', [0,0,0,65532,1536,1536,1536,1792,1984,1632,1584,1560,1536,1536,1536,1536,0,0]),
++('不', [0,0,0,65532,768,512,1536,1536,2688,4704,12848,25112,49668,33280,512,512,0,0]),
++('与', [0,0,0,12288,12288,16380,8192,8192,16376,24,24,24,65488,16,16,992,0,0]),
++('些', [0,0,0,6272,22664,24496,22752,22668,22668,32652,57592,0,32752,0,0,65532,0,0]),
++('人', [0,0,0,512,512,512,1536,1792,1792,1280,3200,6336,4160,8224,49176,32776,0,0]),
++('伽', [0x0000, 0x0000, 0x0000, 0x2800, 0x48F0, 0x5FD0, 0xCBD0, 0xCBD0, 0xCBD0, 0x4BD0, 0x4BD0, 0x4BD0, 0x53D0, 0x52F0, 0x6ED0, 0x0000, 0x0000, 0x0000]),
++('低', [0x0000, 0x0000, 0x0000, 0x2070, 0x2FE0, 0x6880, 0x4880, 0xC880, 0xCFF8, 0x4880, 0x4880, 0x49C0, 0x4A48, 0x4D68, 0x48B8, 0x0000, 0x0000, 0x0000]),
++('体', [0,0,0,8576,8576,32764,16832,50112,50112,17824,17840,20464,22920,29068,16768,16768,0,0]),
++('作', [0,0,0,8704,8704,10236,28032,27008,61944,57728,24960,24960,25084,24960,24960,24960,0,0]),
++('例', [0,0,0,8200,16264,25608,17512,18408,52712,51560,24424,21352,17000,17928,19464,22648,0,0]),
++('修', [0,0,0,8448,25592,22288,24032,53744,56860,20672,21296,20576,20872,16944,16832,17920,0,0]),
++('光', [0,0,0,512,16912,16944,8800,4672,512,65532,2176,6272,4236,12428,24716,33016,0,0]),
++('入', [0,0,0,2048,3072,1536,1536,1792,1280,3456,2176,6336,12384,24608,49176,32776,0,0]),
++('全', [0,0,0,768,1792,2240,12384,24632,65532,512,512,32752,512,512,512,65532,0,0]),
++('关', [0,0,0,8256,4160,6272,65528,512,512,512,65532,1536,1280,6336,28768,49176,0,0]),
++('具', [0,0,0,32752,24624,32752,24624,32752,24624,32752,24624,65532,0,6336,28792,32776,0,0]),
++('典', [0,0,0,3200,3200,32752,19600,19600,32752,19600,19600,65532,0,6336,28784,32776,0,0]),
++('内', [0,0,0,512,512,65528,49688,49688,50712,50968,52376,55384,61496,49176,49176,49392,0,0]),
++('冲', [0,0,0,128,32896,49280,20472,2184,2184,18568,18568,20472,34952,32896,32896,128,0,0]),
++('准', [0,0,0,1600,33856,53244,23616,7232,12280,3136,19520,20472,52288,35904,36860,3072,0,0]),
++('分', [0,0,0,2432,6272,12480,24672,49176,32780,32736,2080,2080,6240,4192,24672,51136,0,0]),
++('切', [0,0,0,16384,20472,16648,16648,63752,16648,16648,16664,19224,23064,26136,19480,2288,0,0]),
++('制', [0,0,0,22536,22600,65352,38984,6216,65480,6216,65352,55624,55624,55560,57096,6264,0,0]),
++('刺', [0,0,0,6152,65352,6216,65352,39752,39752,40520,14408,30792,23624,39432,6408,6264,0,0]),
++('动', [0,0,0,192,64704,192,1020,204,65228,8392,10376,19592,19848,40200,59144,1656,0,0]),
++('化', [0,0,0,4352,12544,8456,24856,24880,57824,57728,25344,27904,30988,24844,24844,25080,0,0]),
++('即', [0,0,0,64760,33928,33928,64648,33928,33928,64648,33928,37000,34968,36080,63104,49792,0,0]),
++('压', [0,0,0,32764,16384,16768,16768,16768,24568,16768,16800,16816,16784,49544,33152,49148,0,0]),
++('原', [0,0,0,32764,17152,24568,22552,24568,22552,22552,24568,55704,52640,35216,37256,9992,0,0]),
++('反', [0,0,0,248,32704,16384,16384,32752,22544,18480,19552,17984,17280,50112,35952,12312,0,0]),
++('取', [0,0,0,65024,53240,52488,64792,52632,52368,64656,52400,52320,65120,60640,3992,3592,0,0]),
++('变', [0,0,0,512,512,65532,3200,11424,52376,32776,32736,4160,2432,1792,8160,57400,0,0]),
++('口', [0,0,0,32752,16400,16400,16400,16400,16400,16400,16400,16400,16400,16400,32752,16400,0,0]),
++('右', [0,0,0,1536,1024,65532,2048,6144,12288,16368,28688,61456,45072,12304,16368,12304,0,0]),
++('同', [0x0000, 0x0000, 0x0000, 0xFFF0, 0x8010, 0x8010, 0xBFD0, 0x8010, 0x9F90, 0x9090, 0x9090, 0x9F90, 0x9010, 0x8010, 0x80E0, 0x0000, 0x0000, 0x0000]),
++('启', [0,0,0,512,32760,16392,16392,32760,16384,16384,24568,20504,53272,36888,40952,4120,0,0]),
++('和', [0,0,0,15360,62456,8968,8968,65288,8968,29448,31496,42760,41736,8968,9208,8968,0,0]),
++('器', [0,0,0,65016,52504,65016,52504,608,65532,3456,61564,65016,52632,52632,65016,52632,0,0]),
++('回', [0,0,0,65528,32776,32776,40904,39112,39112,39112,39112,40904,39112,32776,65528,32776,0,0]),
++('因', [0,0,0,65528,49176,49688,49688,65528,49688,50968,52632,55544,61496,49176,65528,49176,0,0]),
++('图', [0,0,0,65528,35848,36840,39112,42376,34696,63736,36360,33672,40456,34760,65528,32776,0,0]),
++('域', [0,0,0,16464,16472,20476,16448,61512,20312,18768,20336,18528,29156,52972,6588,280,0,0]),
++('备', [0,0,4096,12288,16368,28768,52416,34688,7360,49208,32752,25104,32752,25104,32752,24592,0,0]),
++('复', [0,0,8192,32764,16384,65520,24592,32752,24592,32752,4096,16368,51248,34752,7392,57372,0,0]),
++('头', [0,0,0,12544,6400,3328,16640,28928,4352,256,65532,768,896,3296,14392,49160,0,0]),
++('定', [0,0,0,512,512,65528,32776,0,65532,768,8960,9208,25344,29440,56064,36860,0,0]),
++('实', [0,0,512,768,65528,32776,45320,6400,25856,12544,256,65532,768,4032,14448,49160,0,0]),
++('密', [0x0000, 0x0000, 0x0000, 0x0600, 0xFFF8, 0x8458, 0x5380, 0x9650, 0x7840, 0x8F80, 0x0000, 0x4620, 0x4620, 0x7FE0, 0x0020, 0x0000, 0x0000, 0x0000]),
++('屏', [0,0,0,32760,16392,16392,32760,17504,17984,32760,17504,17504,65532,50272,35936,6240,0,0]),
++('左', [0,0,0,3072,2048,65532,6144,6144,4096,16376,8448,8448,16640,49408,33024,16380,0,0]),
++('帧', [0,0,0,8256,8316,63552,43072,44024,43528,43592,43592,43592,47688,8416,9144,9740,0,0]),
++('幕', [0,0,2176,65532,2176,32752,24592,32752,24592,32752,3072,65532,12896,65520,57900,8928,0,0]),
++('应', [0,0,512,768,32764,16384,17168,21264,20784,22832,22816,18848,51680,34880,32832,16380,0,0]),
++('度', [0,0,0,256,32764,16384,19552,32764,19552,20448,16384,65520,52320,34688,36544,12344,0,0]),
++('延', [0x0000, 0x0000, 0x0000, 0xF070, 0x37C0, 0x6080, 0x4480, 0xC4F0, 0xF480, 0x1480, 0xB480, 0xA7F0, 0x6000, 0x7000, 0x9FF8, 0x0000, 0x0000, 0x0000]),
++('建', [0,0,0,384,63472,8592,20476,49552,63472,4480,49144,41344,61432,24960,61440,40956,0,0]),
++('异', [0,0,0,32752,16432,16432,32752,16432,16392,32760,0,4160,65532,4160,8256,49216,0,0]),
++('式', [0,0,0,416,432,400,65532,384,384,65152,4224,4224,4292,4172,15992,57400,0,0]),
++('强', [0x0000, 0x0000, 0x0000, 0xF7F0, 0x3410, 0x3410, 0xF7F0, 0xB080, 0x0FF8, 0xF898, 0x2898, 0x2FF8, 0x2090, 0x21F8, 0xEF88, 0x0000, 0x0000, 0x0000]),
++('形', [0,0,0,65288,25616,25696,25792,25600,65416,25648,25696,17604,17432,50224,34016,1152,0,0]),
++('待', [0,0,0,4224,12280,49280,36992,16380,24576,24624,61436,25648,25136,25136,24624,25056,0,0]),
++('态', [0,0,0,512,512,65528,1792,3328,6336,26160,33304,0,17936,54104,36940,8128,0,0]),
++('恢', [0,0,0,16896,16896,20476,25088,54848,50240,50760,20440,18928,28832,28976,17944,17416,0,0]),
++('戏', [0,0,0,416,63888,2432,39420,57280,20616,12432,12464,12512,26820,18892,33644,1592,0,0]),
++('或', [0,0,0,288,272,65532,384,64920,50576,50352,64672,50400,196,15820,58156,568,0,0]),
++('抗', [0,0,0,24960,24704,28664,61440,24576,26592,30240,58912,26144,26144,25636,27684,55352,0,0]),
++('择', [0,0,0,28664,26136,62256,25056,25568,28188,28864,61432,24768,24768,28668,16576,49344,0,0]),
++('持', [0,0,0,24768,26616,61632,24768,28668,28672,57392,28668,24624,26160,25136,16432,49376,0,0]),
++('按', [0,0,0,16512,16512,20472,64520,19712,16640,32764,58896,17440,17248,16608,17200,56328,0,0]),
++('换', [0,0,0,16640,17392,62496,18496,20472,19608,31896,52376,24572,16768,16704,17968,55304,0,0]),
++('控', [0,0,0,24704,24768,28664,64520,24864,26136,31752,59384,24768,24768,24768,24768,53244,0,0]),
++('提', [0,0,0,18424,17432,63480,17432,18424,28672,65532,49344,17600,17656,20160,19392,53500,0,0]),
++('插', [0,0,0,16504,20448,61568,20476,16512,29568,61176,52360,20472,19592,19592,20472,52232,0,0]),
++('摇', [0,0,0,16504,20416,64648,17552,17920,30712,59520,49280,24572,16512,19592,20472,49160,0,0]),
++('支', [0,0,0,512,512,65532,512,512,65520,8224,4192,6336,3456,1792,14784,49208,0,0]),
++('改', [0,0,0,256,63744,3068,2576,3600,65328,35104,33056,32992,35008,45536,59184,35848,0,0]),
++('效', [0,0,0,8384,4224,65276,408,18840,34192,1168,18672,14432,14432,14576,50584,33548,0,0]),
++('敏', [0,0,0,16448,32704,33020,65416,55176,54872,65360,34384,38000,33824,65392,1176,15628,0,0]),
++('斑', [0,0,0,1024,62204,16416,24480,16672,63776,20472,17952,16928,30496,52512,6176,4348,0,0]),
++('新', [0,0,8192,4120,65520,17792,18816,65532,12720,12720,65456,12592,47408,46384,12848,57904,0,0]),
++('方', [0,0,0,512,768,65532,6144,6144,8176,4144,4144,12336,8224,24608,49248,34752,0,0]),
++('时', [0,0,0,48,63536,34864,36860,34864,35376,64304,35120,34992,34864,34864,63536,35296,0,0]),
++('景', [0,0,0,32752,16400,32752,16400,32752,512,65532,0,32752,24592,32752,12896,52760,0,0]),
++('暗', [0,0,0,128,61632,38904,37392,37152,65532,36864,38904,38424,63480,38424,2040,1560,0,0]),
++('未', [0,0,0,512,512,512,65528,512,512,65532,1792,2688,12864,25136,33292,512,0,0]),
++('本', [0,0,0,512,512,65532,1792,3968,6784,12864,25120,49688,49128,512,512,512,0,0]),
++('杆', [0,0,0,10232,8256,63552,24640,24640,28736,65532,43072,41024,8256,8256,8256,8256,0,0]),
++('果', [0,0,0,32752,16912,32752,16912,32752,16912,512,65532,3840,6848,25136,33304,512,0,0]),
++('染', [0,0,0,17152,13056,36832,16928,12836,27692,34872,512,65532,2816,4800,25136,33304,0,0]),
++('标', [0,0,0,26616,24576,63488,24576,28668,28864,64208,59088,25816,27848,26828,26820,25472,0,0]),
++('样', [0,0,0,25104,24864,65528,24768,24768,30712,63680,59584,57536,28668,24768,24768,24768,0,0]),
++('模', [0,0,0,25376,28668,25376,65528,25624,30712,64536,59384,24704,28668,25024,25376,27660,0,0]),
++('次', [0,0,0,512,34304,18424,9224,2456,2448,8576,24960,17216,49760,33824,6168,12300,0,0]),
++('正', [0,0,0,65528,768,768,25344,25344,25344,25592,25344,25344,25344,25344,25344,65532,0,0]),
++('此', [0,0,0,6272,6272,6280,55448,57248,55488,55424,55424,55424,55436,57228,64652,49400,0,0]),
++('步', [0x0000, 0x0000, 0x0000, 0x0200, 0x2200, 0x23F0, 0x2200, 0x2200, 0xFFF8, 0x1200, 0x2260, 0x40C0, 0x8300, 0x3C00, 0xE000, 0x0000, 0x0000, 0x0000]),
++('武', [0,0,0,160,32400,136,128,65532,2240,18624,20416,18496,18500,18508,28588,64568,0,0]),
++('比', [0,0,0,49920,49920,49928,49944,65328,49984,50048,49920,49920,49932,53004,62220,49656,0,0]),
++('法', [0,0,0,32896,16512,12280,32896,49280,16512,8188,16768,17152,49696,50192,36088,36616,0,0]),
++('流', [0x0000, 0x0000, 0x0000, 0x8100, 0xDFF0, 0x4200, 0x8440, 0xC820, 0x5FF0, 0x0010, 0x4940, 0x4940, 0xC948, 0x9148, 0xA170, 0x0000, 0x0000, 0x0000]),
++('浪', [0,0,0,33024,20472,10264,36856,51224,18456,4088,18712,18696,18608,51552,52784,34840,0,0]),
++('消', [0,0,0,34952,19608,9360,32896,53240,18440,4088,18440,18440,53240,51208,34824,34936,0,0]),
++('深', [0,0,0,36856,26632,8800,34352,51336,16512,8188,16832,17344,18080,52368,39064,37000,0,0]),
++('清', [0,0,0,32896,24572,8320,4088,32896,24572,2072,20472,18456,20472,51224,34840,34928,0,0]),
++('渲', [0,0,0,33152,24568,14344,4080,32768,20472,2072,20472,18456,53240,51224,32768,49148,0,0]),
++('游', [0,0,0,34880,17600,16380,6528,55800,24072,6672,23548,53808,53808,37424,45600,44768,0,0]),
++('滚', [0,0,0,32896,28668,8736,34352,52504,19304,1776,4088,17288,50768,36448,46640,34700,0,0]),
++('灵', [0,0,0,32752,16,32752,16,32752,0,16912,8752,10016,1408,2240,12400,49176,0,0]),
++('热', [0,0,0,8448,8448,65520,8496,32560,58288,8948,9236,51224,0,18832,34952,35976,0,0]),
++('版', [0,0,0,53304,54256,53760,53760,65528,49928,50072,62096,37616,38496,37984,38296,6920,0,0]),
++('率', [0,0,0,512,65532,1536,35208,24368,1536,15520,65496,33352,512,65532,512,512,0,0]),
++('理', [0,0,0,65528,25800,25800,26616,25800,62664,26616,25800,24768,28664,28864,49344,4092,0,0]),
++('生', [0,0,0,768,13056,8960,32760,17152,33536,33536,32760,768,768,768,768,65532,0,0]),
++('用', [0,0,0,32760,17160,17160,17160,32760,17160,17160,17160,32760,49928,49928,33544,33656,0,0]),
++('由', [0,0,0,512,512,65528,49688,49688,49688,65528,49688,49688,49688,49688,65528,49176,0,0]),
++('画', [0,0,0,65532,0,57304,53848,53848,57304,53848,53848,57304,53336,49176,65528,24,0,0]),
++('盘', [0,0,0,1024,16368,9776,8752,65532,9776,25312,49152,32752,19856,19856,19856,65532,0,0]),
++('瞄', [0,0,0,62240,40956,37664,61440,38904,38088,62664,38904,38088,38088,62664,38904,1032,0,0]),
++('示', [0,0,0,65528,0,0,0,65532,768,8992,9008,25360,49944,33544,33540,7680,0,0]),
++('积', [0,0,0,16376,58888,26120,26120,65032,26120,30712,65032,59392,24864,25104,25608,26628,0,0]),
++('称', [0,0,0,14592,58112,9212,9736,64728,24768,29424,31440,61144,42184,11468,8384,9088,0,0]),
++('移', [0,0,0,14720,57848,26136,25904,63712,24960,32640,63996,59144,26008,24816,25024,26112,0,0]),
++('窗', [0,0,0,512,65528,39112,29304,34316,32760,19480,24536,31960,18328,23768,32760,16408,0,0]),
++('立', [0,0,0,1536,512,65528,0,8224,8224,12384,4160,6336,6336,2176,384,65532,0,0]),
++('第', [0,0,0,24704,32764,45376,4128,32752,528,32752,16912,49664,65528,3592,12824,49904,0,0]),
++('等', [0,0,0,24704,32764,37184,4640,65528,512,65532,64,65528,8256,4160,2112,960,0,0]),
++('算', [0,0,0,24704,65532,37664,32752,24592,32752,24592,32752,24592,32752,6208,65532,28736,0,0]),
++('糊', [0,0,0,18040,22088,57288,18040,63048,17992,28488,55672,51528,18888,20424,18568,16696,0,0]),
++('级', [0,0,8192,28656,16944,37408,37472,57976,18200,50960,63152,13536,58464,36064,7064,4620,0,0]),
++('纵', [0,0,0,9760,26144,17952,38432,46624,58912,18016,34656,62832,3152,30872,39304,4356,0,0]),
++('纹', [0,0,0,8320,24640,18428,39448,61968,8720,24880,55776,49344,6336,25376,34328,3084,0,0]),
++('线', [0,0,0,8480,24848,16664,37872,40832,57756,17392,20352,61592,49392,6372,58348,35896,0,0]),
++('细', [0,0,0,10232,17608,56520,38088,58568,18424,1224,62664,50376,1224,31944,51192,1032,0,0]),
++('经', [0,0,0,8192,26608,16432,36960,37088,58168,19468,32768,63480,128,4224,57472,36860,0,0]),
++('绑', [0,0,0,26236,17992,36808,46672,58960,20432,50760,58956,36812,1612,25720,35904,6208,0,0]),
++('缘', [0,0,0,25600,18416,37904,47088,57392,28668,17176,36272,63472,3536,29512,35908,896,0,0]),
++('置', [0,0,0,65528,51352,65528,512,65532,512,32752,24592,32752,24592,32752,24592,65532,0,0]),
++('群', [0x0000, 0x0000, 0x0000, 0xFD10, 0x4CA0, 0xFFF8, 0x4C40, 0xFFF8, 0x4040, 0xFC40, 0xCFF8, 0xCC40, 0x4C40, 0x7C40, 0x4C40, 0x0000, 0x0000, 0x0000]),
++('而', [0,0,0,65532,1536,1024,65528,51352,51352,51352,51352,51352,51352,51352,51352,49264,0,0]),
++('节', [0,0,0,6336,6336,65532,6336,0,65520,2064,2064,2064,2064,2096,2528,2048,0,0]),
++('装', [0,0,0,6208,38976,24572,14400,22592,39928,512,65532,1552,6624,30944,40472,6144,0,0]),
++('视', [0x0000, 0x0000, 0x0000, 0x47F0, 0x4430, 0xF4B0, 0x24B0, 0x64B0, 0x65B0, 0xDDB0, 0x45F0, 0x41C0, 0x43C8, 0x46C8, 0x5878, 0x0000, 0x0000, 0x0000]),
++('角', [0,0,4096,8128,8384,24960,65528,57880,25112,32760,16920,16920,32760,16920,49688,33392,0,0]),
++('认', [0,0,0,16512,24704,8320,128,49280,16512,16832,16704,18752,31520,26160,19480,2056,0,0]),
++('设', [0,0,0,18416,26160,9776,3120,51228,16384,20464,17456,17952,21440,29120,20336,6168,0,0]),
++('请', [0,0,0,32896,24572,8320,4088,49280,24572,19480,20472,19480,20472,23576,27672,19696,0,0]),
++('读', [0,0,0,32896,20472,8320,8184,50696,17224,19520,17984,24572,16576,20960,26424,23560,0,0]),
++('质', [0,0,0,120,32704,16768,32764,16768,24560,22544,22928,55568,55568,33728,34352,14348,0,0]),
++('超', [0,0,0,13304,12424,64648,12696,12656,65024,4600,53512,56584,53752,61704,45056,8188,0,0]),
++('距', [0x0000, 0x0000, 0x0000, 0xFFF8, 0x9E00, 0x9E00, 0xFE00, 0xA7F0, 0x2610, 0xBE10, 0xA7F0, 0xA610, 0xA600, 0xBE00, 0xC7F8, 0x0000, 0x0000, 0x0000]),
++('踪', [0,0,0,63616,38976,40956,65028,41976,8192,47104,43004,41024,41552,58952,58444,960,0,0]),
++('车', [0,0,0,2048,2048,65528,4096,8960,25344,32752,768,768,768,65532,768,768,0,0]),
++('转', [0,0,0,8256,8384,65528,16512,45184,47100,64768,12544,13304,15384,61728,12768,12336,0,0]),
++('轮', [0,0,0,8384,24800,64928,17200,63000,46092,45824,65328,13248,16128,62216,13080,12784,0,0]),
++('轴', [0,0,0,8256,24640,63552,18424,42568,42568,65096,10232,9800,15944,63048,10232,9736,0,0]),
++('载', [0,0,0,4272,65176,4224,65532,8320,65168,16528,55536,65248,6212,7916,63788,6680,0,0]),
++('输', [0,0,0,16576,16800,64016,51192,59396,42888,64936,10152,9640,32680,58760,9608,10040,0,0]),
++('辨', [0,0,0,17184,25376,64508,768,38792,42832,65532,28448,64252,25120,17952,52256,34848,0,0]),
++('边', [0,0,0,33024,16640,16640,4088,264,49928,17176,16920,17944,19472,22768,45056,8188,0,0]),
++('这', [0,0,0,33152,16512,16380,0,48,52256,18272,16832,16864,18224,19480,40960,8188,0,0]),
++('迟', [0x0000, 0x0000, 0x0000, 0x8FF0, 0x4C30, 0x4C30, 0x0C30, 0xCFF0, 0x4C30, 0x4900, 0x48C0, 0x5870, 0x5010, 0xA000, 0x1FF8, 0x0000, 0x0000, 0x0000]),
++('追', [0,0,0,33024,20464,27664,3088,53232,19456,20472,19480,19480,20472,19480,45056,8188,0,0]),
++('选', [0,0,0,33920,50304,28664,10368,128,57340,16960,16960,17992,19532,22648,40960,8188,0,0]),
++('速', [0,0,0,32896,24572,16512,4088,52376,19608,20472,19864,17376,19640,22664,57344,49148,0,0]),
++('配', [0,0,0,65528,10248,10248,65032,43528,43768,60040,52864,33408,65156,33420,65164,33528,0,0]),
++('重', [0,0,248,65504,512,65532,512,32752,16912,32752,16912,32752,512,65528,512,65532,0,0]),
++('量', [0,0,0,32752,24624,32752,24624,32752,0,65532,25136,32752,25136,65528,512,65532,0,0]),
++('锐', [0,0,0,17456,49696,61792,36856,64536,19480,20472,64888,17248,17252,21092,29804,18552,0,0]),
++('键', [0,0,0,16448,53240,63048,34812,59464,20472,17992,63480,19520,19960,19520,28224,20988,0,0]),
++('锯', [0,0,0,20472,52232,64520,36856,64584,19520,20476,64576,19520,20472,18952,31240,23544,520,0]),
++('镜', [0,0,0,16512,65528,33312,4092,61440,20472,19480,65528,19480,20472,24408,26180,19580,0,0]),
++('闭', [0,0,0,28664,8200,33160,33160,49128,33160,33672,34184,35208,37256,41352,34568,32888,0,0]),
++('间', [0x0000, 0x0000, 0x0000, 0x4FF0, 0x2010, 0x8010, 0x9F90, 0x9090, 0x9F90, 0x9090, 0x9090, 0x9F90, 0x9010, 0x8010, 0x80F0, 0x0000, 0x0000, 0x0000]),
++('降', [0,0,0,61696,37880,42512,43296,41440,44572,45120,38904,36928,37952,59388,32832,32832,0,0]),
++('限', [0,0,0,65520,38416,38896,42512,42512,42992,38800,38536,38648,63072,34464,34584,33800,0,0]),
++('除', [0,0,0,61632,37312,45856,44568,45052,41152,37056,40952,37056,62704,36056,35016,33664,0,0]),
++('隔', [0x0000, 0x0000, 0x0000, 0xFFF8, 0xB000, 0xA7F0, 0xA430, 0xE7F0, 0xA000, 0xBFF0, 0xBE50, 0xED50, 0x8FF0, 0x8C90, 0x8CF0, 0x0000, 0x0000, 0x0000]),
++('面', [0,0,0,65532,1536,1024,65528,51352,51352,53144,51352,53144,51352,51352,65528,49176,0,0]),
++('页', [0,0,0,65532,512,1024,32752,16400,16912,16912,16912,16912,18192,3264,14384,49160,0,0]),
++('项', [0,0,0,2044,61568,24704,26616,25608,25800,25800,25800,25736,31944,57824,1848,3080,0,0]),
++('预', [0,0,0,65532,6208,45248,25592,8712,64072,27208,27208,25160,25288,25056,25368,50188,0,0]),
++('饰', [0,0,0,17152,16896,64508,39936,38080,4288,18424,18120,18120,18120,18120,24312,24768,0,0]),
++('马', [0x0000, 0x0000, 0x0000, 0xFFC0, 0x0040, 0x20C0, 0x6080, 0x4080, 0x7FF0, 0x0010, 0x0010, 0xFFD0, 0x0010, 0x0030, 0x01E0, 0x0000, 0x0000, 0x0000]),
++('驶', [0,0,0,61504,4160,37880,37448,37448,37448,64504,2120,31296,51904,2432,6624,30264,0,0]),
++('驾', [0,0,0,8696,64792,25880,56824,32768,32736,64,8256,32760,24,65496,24,496,0,0]),
++('验', [0,0,0,61632,4544,37664,46616,49148,45056,63640,7824,64208,39536,4640,4128,63484,0,0]),
++('高', [0,0,512,65532,0,16352,8224,16352,0,65528,32776,40904,38984,40904,38920,32888,0,0]),
++('默', [0,0,0,65104,38488,56904,38908,65088,38496,4192,65248,12448,64656,5528,43784,41476,0,0]),
++('鼠', [0,0,7168,61936,49168,65008,49168,65520,0,63392,57056,63392,57076,50740,65492,59160,0,0]),
++('齿', [0,0,0,768,25344,25592,25344,25344,65532,0,49944,49944,52696,63608,49176,65528,0,0]),
++('，', [0,0,0,0,0,0,0,0,0,0,0,0,0,8192,8192,24576,24576,0]),
++];
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 552624d..efc48dc 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -647,7 +647,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
+     let mut lines = vec![String::new()];
+     for word in text.split_whitespace() {
+         let line = lines.last_mut().expect("one line at least");
+-        if !line.is_empty() && line.len() + 1 + word.len() > width {
++        if !line.is_empty() && text_width(line) + 1 + text_width(word) > width {
+             lines.push(word.to_owned());
+         } else {
+             if !line.is_empty() {
+@@ -659,6 +659,8 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
+     lines
+ }
+ 
++fn text_width(s: &str) -> usize { s.chars().map(|c| if c.is_ascii() {1} else {2}).sum() }
++
+ fn span(column: u16, text: impl Into<String>, tone: Tone) -> Span {
+     Span { column, text: text.into(), tone }
+ }
+@@ -673,23 +675,23 @@ fn rule() -> Row {
+ 
+ fn when_text(when: When) -> (&'static str, Tone) {
+     match when {
+-        When::Now => ("now", Tone::Now),
+-        When::Reset => ("now, resets", Tone::Now),
+-        When::Start(_) => ("next start", Tone::Later),
++        When::Now => ("立即", Tone::Now),
++        When::Reset => ("立即，重置画面", Tone::Now),
++        When::Start(_) => ("下次启动", Tone::Later),
+     }
+ }
+ 
+ fn title_bar(page: usize) -> Row {
+-    let mut title = vec![span(1, "Settings", Tone::Heading)];
++    let mut title = vec![span(1, "设置", Tone::Heading)];
+     let mut column = 42;
+-    for (i, name) in ["Picture", "Untested", "Controls"].iter().enumerate() {
++    for (i, name) in ["画面", "实验", "控制"].iter().enumerate() {
+         let tone = if i == page { Tone::Value } else { Tone::Dim };
+         let text = if i == page {
+             format!("[{name}]")
+         } else {
+             format!(" {name} ")
+         };
+-        let width = text.len() as u16 + 1;
++        let width = text_width(&text) as u16 + 1;
+         title.push(span(column, text, tone));
+         column += width;
+     }
+@@ -699,72 +701,72 @@ fn title_bar(page: usize) -> Row {
+ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'static str) {
+     match r {
+         ControlRow::AimSensitivity => (
+-            "Aim sensitivity",
++            "瞄准灵敏度",
+             format!("{:.4}", mnk::aim_sensitivity()),
+-            "now",
++            "立即",
+             "1:1 native mouse sensitivity (rad/count). Hotkeys: [ / ] adjust live.",
+         ),
+         ControlRow::StickSensitivity => (
+-            "Stick sensitivity",
++            "摇杆灵敏度",
+             format!("{:.3}", mnk::stick_sensitivity()),
+-            "now",
++            "立即",
+             "Mouse-to-right-stick speed (used on weapon wheel and Alt RightStickMouse).",
+         ),
+         ControlRow::InvertY => (
+-            "Invert Y",
++            "反转纵轴",
+             if mnk::invert_y() { "on" } else { "off" }.to_owned(),
+-            "now",
++            "立即",
+             "Invert vertical 1:1 mouse aiming.",
+         ),
+         ControlRow::SprintMode => (
+-            "Sprint mode",
++            "冲刺模式",
+             mnk::sprint_mode().as_str().to_owned(),
+-            "now",
++            "立即",
+             "Optional Auto-Sprint mode: tap (auto-tap A), holda (hold A), click/hold (LS for Standard FPS).",
+         ),
+         ControlRow::KeyboardDriving => (
+-            "Keyboard driving",
++            "键盘驾驶",
+             if mnk::keyboard_driving_setting() { "on" } else { "off" }.to_owned(),
+-            "now",
+-            "W/S gas/brake or throttle, Shift/Ctrl lean or pitch, Space handbrake/boat jump, Q/E yaw, G gear. F5 toggles.",
++            "立即",
++            "W/S 油门或刹车，Shift/Ctrl 倾斜或俯仰，空格手刹或船跳，Q/E 偏航，G 起落架。F5 切换。",
+         ),
+         ControlRow::VehicleAutoCenter => (
+-            "Vehicle auto-center",
++            "载具镜头回正",
+             match mnk::vehicle_auto_center_mode() {
+                 AutoCenterMode::Off => "off",
+                 AutoCenterMode::Auto => "auto (1.5s)",
+                 AutoCenterMode::On => "on",
+             }
+             .to_owned(),
+-            if crate::vehicle::auto_center_hook_active() { "now" } else { "next start" },
++            if crate::vehicle::auto_center_hook_active() { "立即" } else { "下次启动" },
+             "Vehicle follow camera: auto (1.5s mouse hold), off (never), or on (stock). F8 cycles live.",
+         ),
+         ControlRow::NativeActions => (
+-            "Native PC actions",
++            "原生键鼠动作",
+             if mnk::native_actions_enabled() { "on" } else { "off" }.to_owned(),
+-            "now",
++            "立即",
+             "Surgical GTA VI native controls: wheel weapon switch, H headlights, G quick-throw, X shoulder, Ctrl dive, RMB car aim.",
+         ),
+         ControlRow::WheelWeaponSwitch => (
+-            "Wheel weapon switch",
++            "滚轮切换武器",
+             if mnk::wheel_weapon_switch_enabled() { "on" } else { "off" }.to_owned(),
+-            "now",
++            "立即",
+             "Scroll wheel cycles weapons on foot and items inside Weapon Wheel (Map zoom and Menus unaffected).",
+         ),
+         ControlRow::PromptStyle => (
+-            "Button prompts",
++            "按键提示样式",
+             mnk::prompt_mode().as_str().to_owned(),
+-            "next start",
++            "下次启动",
+             "On-screen icon style: auto (PC key caps with bindings.ini), keys, xbox, or playstation.",
+         ),
+         ControlRow::Bind(i) => {
+             let m = mnk::CONTROLS[i];
+-            (m.label, mnk::format_binding(m.key), "rebind", m.about)
++            (m.label, mnk::format_binding(m.key), "重新绑定", m.about)
+         }
+         ControlRow::ResetDefaults => (
+-            "Reset controls to defaults",
+-            "press Enter".to_owned(),
+-            "now",
++            "恢复默认控制",
++            "按回车".to_owned(),
++            "立即",
+             "Restore all default Mouse & Keyboard settings and bindings in bindings.ini.",
+         ),
+     }
+@@ -779,7 +781,7 @@ fn show_controls(s: &State) {
+     rows.push(row(
+         Band::Plain,
+         vec![
+-            span(1, "Live Mouse & Keyboard (set in-game Controls preset to Classic).", Tone::Dim),
++            span(1, "实时键鼠设置，游戏内控制预设请选择经典。", Tone::Dim),
+             span(WHEN_AT + 6, format!("{}/{}", at + 1, list.len()), Tone::Dim),
+         ],
+     ));
+@@ -794,14 +796,14 @@ fn show_controls(s: &State) {
+         let (label, value, when, _) = control_row_view(item);
+         let label_tone = if selected { Tone::Heading } else { Tone::Text };
+         let when_tone = match when {
+-            "next start" => Tone::Later,
+-            "rebind" => Tone::Dim,
++            "下次启动" => Tone::Later,
++            "重新绑定" => Tone::Dim,
+             _ => Tone::Now,
+         };
+         let mut spans = vec![span(LABEL_AT, label, label_tone)];
+         if selected && s.menu.rebind.is_some() {
+-            spans.push(span(VALUE_AT, "[ Press key... ]", Tone::Later));
+-            spans.push(span(WHEN_AT, "listening", Tone::Later));
++            spans.push(span(VALUE_AT, "[ 请按键 ]", Tone::Later));
++            spans.push(span(WHEN_AT, "等待输入", Tone::Later));
+         } else if let Some(e) = s.menu.edit.filter(|_| selected) {
+             spans.push(span(VALUE_AT, format!("< {} >", control_choice_text(item, e)), Tone::Value));
+             spans.push(span(WHEN_AT, when, when_tone));
+@@ -857,11 +859,11 @@ fn show_controls(s: &State) {
+     rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
+     rows.push(rule());
+     let hints = if s.menu.rebind.is_some() {
+-        "Press key or Mouse1-5   Esc cancel   Delete clear"
++        "按键盘或鼠标键 Esc 取消 Delete 清除"
+     } else if s.menu.edit.is_some() {
+-        "Left/Right choose   A/Enter set   B/Esc cancel"
++        "左右选择 A / 回车应用 B / Esc 取消"
+     } else {
+-        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
++        "上下移动 左右换页 回车修改 Esc / F10 关闭"
+     };
+     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+     overlay::show(Panel { columns: COLUMNS, rows });
+@@ -881,8 +883,8 @@ fn show(s: &mut State) {
+     let mut rows = Vec::new();
+     rows.push(title_bar(page));
+     let about_page = match PAGES[page] {
+-        Page::Picture => "Read in the title's code.",
+-        Page::Untested => "Read by the title; their effect on this host is not known.",
++        Page::Picture => "这些设置由游戏读取。",
++        Page::Untested => "实验选项，效果因设备和版本而异。",
+     };
+     rows.push(row(
+         Band::Plain,
+@@ -912,7 +914,7 @@ fn show(s: &mut State) {
+         match (&opt.env, s.menu.edit.filter(|_| selected)) {
+             (Some((text, _)), _) => {
+                 spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
+-                spans.push(span(WHEN_AT, "environment", Tone::Fixed));
++                spans.push(span(WHEN_AT, "启动配置", Tone::Fixed));
+             }
+             (None, Some(e)) => {
+                 spans.push(span(
+@@ -986,18 +988,18 @@ fn show(s: &mut State) {
+             Band::Plain,
+             vec![span(
+                 1,
+-                "No hooks for this build: the title's settings are not changed.",
++                "此版本不支持修改，原设置未变。",
+                 Tone::Fixed,
+             )],
+         );
+     }
+     rows.push(rule());
+     let hints = if s.menu.edit.is_some() && selected.is_some_and(|o| o.def.target == Target::FirstPersonFov) {
+-        "Left/Right adjust   Down reset   A/Enter save   B/Esc cancel"
++        "左右调整 下键重置 A / 回车保存 B / Esc 取消"
+     } else if s.menu.edit.is_some() {
+-        "Left/Right choose   A/Enter set   B/Esc cancel"
++        "左右选择 A / 回车应用 B / Esc 取消"
+     } else {
+-        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide"
++        "上下移动 左右换页 A / 回车修改 B / Esc 关闭"
+     };
+     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+     overlay::show(Panel {

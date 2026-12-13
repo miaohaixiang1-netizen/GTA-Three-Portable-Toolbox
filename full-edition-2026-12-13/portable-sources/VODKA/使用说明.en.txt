@@ -1,0 +1,10 @@
+VODKA | Quick guide
+
+1. Select VODKA, set the game folder, and complete any first-run prewarming. Then click 启动游戏 (Start game).
+2. Under Input / Display / FG, choose Customize keyboard / mouse, or use F10 → Controls in game. You can also set resolution, upscaling, ray tracing and one frame generator. DLSS 5 is optional.
+3. F1 help, F4 captions, F6 toolbox HUD, F7 camera, F9 native performance, F10 settings. F12 opens Ghost or Kerosene when enabled.
+4. To use NetEase or QQ Music radio, enable the relevant mod, open its desktop player and select the station in game.
+5. Update with the full upstream ZIP, not a standalone EXE.
+
+Captions: Radio, lyrics, NPC and police captions are included. Play without installing a separate caption library.
+File maintenance: close the game and prewarming before scanning for confirmed obsolete shader or pipeline cache. Unidentified entries are kept.

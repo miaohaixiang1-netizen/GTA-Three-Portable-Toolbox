@@ -1,0 +1,5035 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 1cf7423..e531f51 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -437,6 +437,15 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<bool> {
+         for line in larp_hle::dlssfg::prepare() {
+             println!("dlss           {line}");
+         }
++        // DLSS 5 Neural Rendering's runtime, looked for beside the title's
++        // data too (`data/<title>/settings.ini` three levels up).
++        let data_dir = larp_hle::runtime::title()
++            .settings_file()
++            .parent()
++            .and_then(|p| p.parent())
++            .and_then(|p| p.parent())
++            .map(std::path::Path::to_path_buf);
++        println!("dlss 5         {}", larp_hle::dlssnr::prepare(data_dir.as_deref()));
+     }
+     Ok(hooked && dlss::rr_at_start() && larp_hle::rr::asked())
+ }
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index e2d2bac..8db12aa 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -80,6 +80,8 @@ pub enum Target {
+     TrafficDensity,
+     /// F9 performance overlay size relative to the monitor's text scale.
+     PanelScale,
++    /// One of DLSS 5 Neural Rendering's options ([`DlssNr`]).
++    DlssNr(DlssNr),
+ }
+ 
+ impl Target {
+@@ -105,6 +107,7 @@ impl Target {
+             Target::DisplayMode => Some("borderless"),
+             Target::Hdr => Some("off"),
+             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
++            Target::DlssNr(nr) => Some(nr.layer_default()),
+         }
+     }
+ 
+@@ -130,7 +133,71 @@ impl Target {
+             | Target::Hdr
+             | Target::CrowdDensity
+             | Target::TrafficDensity
+-            | Target::PanelScale => false,
++            | Target::PanelScale
++            | Target::DlssNr(_) => false,
++        }
++    }
++}
++
++/// One of DLSS 5 Neural Rendering's options ([`Target::DlssNr`]), each a
++/// field of `larp_gpu::dlssnr::config::Config`, whose choices' values are
++/// that field's number or code. `dlss5.ini` beside the settings file wins
++/// over them.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum DlssNr {
++    /// Whether it runs: 0 off, 1 on.
++    Enabled,
++    /// The model: 0 the runtime's default, 1 A (main), 2 B (fast).
++    Preset,
++    /// The look: 0 the model's default, 1 natural, 2 cinematic.
++    Style,
++    /// Overall strength, 0 to 2.
++    Intensity,
++    /// Local tone mapping strength, 0 to 2.
++    LocalTone,
++    /// Fine surface detail strength, 0 to 2.
++    LocalStructure,
++    /// NVIDIA's character mask: 0 off, 1 on.
++    AutoMask,
++    /// Detail strength on skin under the mask, 0 to 2; -1 follows the
++    /// local structure.
++    SkinStructure,
++    /// How the character mask meets a control mask: 0 none, 1 mean, 2
++    /// min, 3 max.
++    MaskBlend,
++    /// Passes on each frame, 1 or 2.
++    Passes,
++    /// How its picture replaces the title's: 0 direct, 1 mix, 2 ratio.
++    Blend,
++    /// The part of its picture mix and ratio keep, 0 to 1.
++    Mix,
++    /// The depth it is given: 0 the engine's, 1 inverted, 2 normal, 3 none.
++    Depth,
++    /// The motion vectors it is given: 0 the engine's, 1 inverted, 2 x
++    /// inverted, 3 y inverted, 4 zero, 5 none.
++    Mvec,
++    /// The part of the width, from the left, shown without it (0 none).
++    Split,
++}
++
++impl DlssNr {
++    /// The text of the runtime's default (`Config::default`), one of the
++    /// option's choices.
++    const fn layer_default(self) -> &'static str {
++        match self {
++            DlssNr::Enabled | DlssNr::Split => "off",
++            DlssNr::Preset => "B (fast)",
++            DlssNr::Style => "natural",
++            DlssNr::Intensity => "1.0",
++            DlssNr::LocalTone => "0.0",
++            DlssNr::LocalStructure => "0.8",
++            DlssNr::AutoMask => "on",
++            DlssNr::SkinStructure => "0.5",
++            DlssNr::MaskBlend => "min",
++            DlssNr::Passes => "1x",
++            DlssNr::Blend => "mix",
++            DlssNr::Mix => "0.6",
++            DlssNr::Depth | DlssNr::Mvec => "engine",
+         }
+     }
+ }
+@@ -351,6 +418,12 @@ const DENSITY_SCALE: &[Choice] = &[
+     c("125%", 1.25),
+     c("150%", 1.50),
+ ];
++/// A DLSS 5 strength (1.0 the model's trained strength); every value
++/// LarpCity's menu offers, so its settings file reads the same here.
++const NR_STRENGTH: &[Choice] = &[
++    c("0.0", 0.0), c("0.2", 0.2), c("0.3", 0.3), c("0.4", 0.4), c("0.5", 0.5), c("0.6", 0.6), c("0.7", 0.7),
++    c("0.8", 0.8), c("0.9", 0.9), c("1.0", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2.0", 2.0),
++];
+ 
+ const fn field(at: usize, kind: Kind) -> Target {
+     Target::Field { at, kind }
+@@ -509,6 +582,165 @@ pub const SETTINGS: &[Setting] = &[
+         when: When::Now,
+         env: Some("LARP_RR"),
+     },
++    Setting {
++        key: "dlss_nr",
++        page: Page::Picture,
++        label: "DLSS 5 Neural Rendering",
++        about: "Experimental. NVIDIA's neural rendering on each finished frame, HUD included, before frame generation. Needs nvngx_dlssnr.dll. F11 toggles.",
++        target: Target::DlssNr(DlssNr::Enabled),
++        choices: SWITCH,
++        when: When::Now,
++        env: Some("LARP_DLSS_NR"),
++    },
++    Setting {
++        key: "dlss_nr_preset",
++        page: Page::Picture,
++        label: "DLSS 5 preset",
++        about: "The model: B (fast) the light one, A (main) the full one at more GPU time, auto the runtime's choice. A change rebuilds DLSS 5.",
++        target: Target::DlssNr(DlssNr::Preset),
++        choices: &[c("B (fast)", 2.0), c("A (main)", 1.0), c("auto", 0.0)],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_style",
++        page: Page::Picture,
++        label: "DLSS 5 style",
++        about: "The look: standard (the model's default), natural (nearest the game's own colours) or cinematic. A change rebuilds DLSS 5.",
++        target: Target::DlssNr(DlssNr::Style),
++        choices: &[c("standard", 0.0), c("natural", 1.0), c("cinematic", 2.0)],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_intensity",
++        page: Page::Picture,
++        label: "DLSS 5 intensity",
++        about: "Overall strength, 0 to 2; 1.0 is the strength the model was trained for. A change rebuilds DLSS 5.",
++        target: Target::DlssNr(DlssNr::Intensity),
++        choices: NR_STRENGTH,
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_local_tone",
++        page: Page::Picture,
++        label: "DLSS 5 local tone",
++        about: "Local tone mapping, 0 to 2: more local contrast, and stronger colour, the higher it is; 0.0 keeps the game's grade. Pass 2 runs at 0.",
++        target: Target::DlssNr(DlssNr::LocalTone),
++        choices: NR_STRENGTH,
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_local_structure",
++        page: Page::Picture,
++        label: "DLSS 5 local structure",
++        about: "Fine surface detail DLSS 5 adds, 0 to 2; 1.0 is full detail. A change rebuilds DLSS 5.",
++        target: Target::DlssNr(DlssNr::LocalStructure),
++        choices: NR_STRENGTH,
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_auto_mask",
++        page: Page::Picture,
++        label: "DLSS 5 character mask",
++        about: "NVIDIA's built-in mask of people: skin then gets the skin structure strength instead of the local structure.",
++        target: Target::DlssNr(DlssNr::AutoMask),
++        choices: SWITCH,
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_skin_structure",
++        page: Page::Picture,
++        label: "DLSS 5 skin structure",
++        about: "Detail strength on skin while the character mask is on, 0 to 2; follow uses the local structure's.",
++        target: Target::DlssNr(DlssNr::SkinStructure),
++        choices: &[
++            c("follow", -1.0), c("0.0", 0.0), c("0.2", 0.2), c("0.3", 0.3), c("0.4", 0.4), c("0.5", 0.5), c("0.6", 0.6),
++            c("0.7", 0.7), c("0.8", 0.8), c("0.9", 0.9), c("1.0", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2.0", 2.0),
++        ],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_mask_blend",
++        page: Page::Picture,
++        label: "DLSS 5 mask blend",
++        about: "How the character mask meets a control mask (control_mask_rgb in dlss5.ini): min, none, mean or max.",
++        target: Target::DlssNr(DlssNr::MaskBlend),
++        choices: &[c("min", 2.0), c("none", 0.0), c("mean", 1.0), c("max", 3.0)],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_passes",
++        page: Page::Picture,
++        label: "DLSS 5 passes",
++        about: "Passes on each frame: 2x about doubles DLSS 5's GPU time, and its second pass runs with local tone at 0.",
++        target: Target::DlssNr(DlssNr::Passes),
++        choices: &[c("1x", 1.0), c("2x", 2.0)],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_blend",
++        page: Page::Picture,
++        label: "DLSS 5 resolve blend",
++        about: "How DLSS 5's picture replaces the game's: direct (all of it), mix (by the mix amount) or ratio (by brightness, keeping highlights).",
++        target: Target::DlssNr(DlssNr::Blend),
++        choices: &[c("direct", 0.0), c("mix", 1.0), c("ratio", 2.0)],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_mix",
++        page: Page::Picture,
++        label: "DLSS 5 mix amount",
++        about: "How much of DLSS 5's picture mix and ratio keep, 0 to 1 (the rest is the game's own); direct does not use it.",
++        target: Target::DlssNr(DlssNr::Mix),
++        choices: &[
++            c("0.0", 0.0), c("0.2", 0.2), c("0.4", 0.4), c("0.5", 0.5), c("0.6", 0.6),
++            c("0.7", 0.7), c("0.8", 0.8), c("0.85", 0.85), c("0.9", 0.9), c("1.0", 1.0),
++        ],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_depth",
++        page: Page::Picture,
++        label: "DLSS 5 depth guide",
++        about: "For testing: the depth DLSS 5 is given, the engine's (its own polarity), inverted, normal or none.",
++        target: Target::DlssNr(DlssNr::Depth),
++        choices: &[c("engine", 0.0), c("inverted", 1.0), c("normal", 2.0), c("off", 3.0)],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_mvec",
++        page: Page::Picture,
++        label: "DLSS 5 motion vectors",
++        about: "For testing: the motion vectors DLSS 5 is given, the engine's, inverted on both or one axis, zero or none.",
++        target: Target::DlssNr(DlssNr::Mvec),
++        choices: &[
++            c("engine", 0.0), c("invert", 1.0), c("invert_x", 2.0),
++            c("invert_y", 3.0), c("zero", 4.0), c("off", 5.0),
++        ],
++        when: When::Now,
++        env: None,
++    },
++    Setting {
++        key: "dlss_nr_split",
++        page: Page::Picture,
++        label: "DLSS 5 split compare",
++        about: "Side by side: the game's own picture on the left, DLSS 5's on the right, split this far across. Ctrl+F11 toggles 50%.",
++        target: Target::DlssNr(DlssNr::Split),
++        choices: &[c("off", 0.0), c("25%", 0.25), c("50%", 0.5), c("75%", 0.75)],
++        when: When::Now,
++        env: None,
++    },
+     Setting {
+         key: "frame_generation",
+         page: Page::Picture,
+@@ -972,4 +1204,19 @@ mod tests {
+             assert!(lines(s.about, 74) <= 2, "{key}: {}", s.about);
+         }
+     }
++
++    /// The DLSS 5 options are the layer's own, change while the title runs, and show
++    /// whole in the menu: each help text in its two rows, each label before the value.
++    #[test]
++    fn the_dlss5_options_are_live_and_fit_the_menu() {
++        let nr: Vec<_> = SETTINGS.iter().filter(|s| matches!(s.target, Target::DlssNr(_))).collect();
++        assert_eq!(nr.len(), 15);
++        for s in nr {
++            assert_eq!(s.page, Page::Picture, "{}", s.key);
++            assert_eq!(s.when, When::Now, "{}", s.key);
++            assert!(!s.target.in_block(), "{}", s.key);
++            assert!(lines(s.about, 74) <= 2, "{}: {}", s.key, s.about);
++            assert!(s.label.chars().count() < 32, "{}", s.key);
++        }
++    }
+ }
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 701ef84..b031ecd 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -585,6 +585,7 @@ impl Map {
+ /// The core's functions and what init gave.
+ pub(crate) struct Ngx {
+     pub(crate) allocate: GetParams,
++    pub(crate) capability: GetParams,
+     pub(crate) destroy: DestroyParams,
+     pub(crate) create: CreateFeature,
+     pub(crate) evaluate: EvaluateFeature,
+@@ -602,6 +603,7 @@ unsafe impl Sync for Ngx {}
+ 
+ static NGX: OnceLock<Ngx> = OnceLock::new();
+ 
++/// NGX's core, once [`prepare`] has made it ready.
+ pub(crate) fn ngx() -> Option<&'static Ngx> {
+     NGX.get()
+ }
+@@ -627,6 +629,15 @@ fn wide(s: &str) -> Vec<u16> {
+     s.encode_utf16().chain(Some(0)).collect()
+ }
+ 
++/// The folder `LARP_DLSS_NR_PATH` names (DLSS 5 Neural Rendering's runtime,
++/// `crate::dlssnr`: the DLL or its folder), if set.
++fn nr_folder() -> Option<String> {
++    let named = std::env::var("LARP_DLSS_NR_PATH").ok().filter(|p| !p.trim().is_empty())?;
++    let path = std::path::Path::new(named.trim());
++    let folder = if path.is_file() { path.parent()? } else { path };
++    Some(folder.to_string_lossy().into_owned())
++}
++
+ /// The folders the registry names for NGX's core, in the order NVIDIA's
+ /// own loader reads them (`nvsdk_ngx_loader.h`): the driver's keys (a
+ /// driver installed into the driver store), then the older location, which
+@@ -810,6 +821,7 @@ pub fn prepare() -> Result<String, String> {
+         search_dirs.push(p.clone());
+     }
+     for extra in [
++        nr_folder(),
+         std::env::var("LARP_LATEWARP_PATH").ok(),
+         std::env::var("LARP_STREAMLINE_DIR").ok(),
+         crate::framewarp::latewarp_search_dir(),
+@@ -888,6 +900,7 @@ pub fn prepare() -> Result<String, String> {
+     let negate_jitter = std::env::var("LARP_DLSS_JITTER").as_deref() == Ok("negate");
+     let _ = NGX.set(Ngx {
+         allocate,
++        capability: get_capability,
+         destroy,
+         create,
+         evaluate,
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 430d3a3..7256115 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -48,6 +48,14 @@
+ //! ones carry the interface of the frame they lead up to, and no interface
+ //! goes through the generation.
+ //!
++//! DLSS 5 Neural Rendering (`crate::dlssnr`), where on, enhances the title's
++//! picture at its present before anything here reads it
++//! ([`neural_rendering`]): guided by the same copies of the frame's depth
++//! and motion vectors, on a list of ours run ahead of the others, into a
++//! picture of ours that frame generation and the present read in the
++//! title's place. With or without frame generation, every frame of the
++//! title's is enhanced once.
++//!
+ //! A count asked for is taken at the title's next present ([`switch`]),
+ //! the one point where nothing of ours is between two of its frames but
+ //! what still waits to be shown of the last, which every present catches
+@@ -519,7 +527,9 @@ struct InputCopies {
+     made_for: [D3D12_RESOURCE_DESC; 2],
+ }
+ 
+-/// A frame's inputs, from its dispatch to its present.
++/// A frame's inputs, from its dispatch to its present. A clone shares the
++/// copies.
++#[derive(Clone)]
+ struct Inputs {
+     copies: Arc<InputCopies>,
+     render: [u32; 2],
+@@ -598,7 +608,7 @@ fn describe(texture: &ID3D12Resource) -> (D3D12_RESOURCE_DESC, (u64, u32, i32))
+ }
+ 
+ /// A texture of ours like `desc`, in `state`.
+-fn texture(desc: &D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES) -> Option<ID3D12Resource> {
++pub(crate) fn texture(desc: &D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES) -> Option<ID3D12Resource> {
+     let host = crate::host::host()?;
+     let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+     let mut made: Option<ID3D12Resource> = None;
+@@ -663,7 +673,7 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
+ /// `title_list`: the frame's depth and motion vectors are copied where the
+ /// dispatch stands, and its camera is read.
+ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+-    if generated_each() == 0 && !crate::xefg::presents() && !crate::framewarp::wants_inputs() {
++    if generated_each() == 0 && !crate::xefg::presents() && !crate::framewarp::wants_inputs() && !crate::dlssnr::active() {
+         return;
+     }
+     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
+@@ -1391,14 +1401,17 @@ fn switch(
+ 
+ /// The title presents `shown` (a title texture's host copy of `size`)
+ /// with the planes `over` it, in a window of `window`; `format` is the
+-/// swap chain's, which fits `shown`. True: its picture is shown by us,
+-/// after the frames generated before it. False: the caller presents it as
+-/// it always did (`plain`: it has to, the frame is read back at once), and
+-/// nothing of ours waits to be shown.
++/// swap chain's, which fits `shown`. `enhanced`: DLSS 5's picture
++/// ([`neural_rendering`]), read in place of `shown`'s. True: its picture is
++/// shown by us, after the frames generated before it. False: the caller
++/// presents it as it always did (`plain`: it has to, the frame is read back
++/// at once), and nothing of ours waits to be shown.
++#[allow(clippy::too_many_arguments)]
+ pub(crate) fn present(
+     host: &Host,
+     swap_chain: &IDXGISwapChain3,
+     shown: &crate::resource::HostTexture,
++    enhanced: Option<&Arc<Enhanced>>,
+     over: &[Over],
+     size: [u32; 2],
+     window: [u32; 2],
+@@ -1421,7 +1434,9 @@ pub(crate) fn present(
+                 drop_finished(&mut presenting);
+             }
+         }
+-        return streamline_frame(host, swap_chain, shown, over, size, window, format, plain, target.1);
++        return streamline_frame(
++            host, swap_chain, shown, enhanced, over, size, window, format, plain, target.1,
++        );
+     }
+     // FSR, shown by the layer; Streamline's goes off first.
+     if SL_EACH.load(Relaxed) != 0 {
+@@ -1542,7 +1557,7 @@ pub(crate) fn present(
+             }
+             crate::barriers::record_textures(list, &read);
+             list.ResourceBarrier(&[transition(&pictures.kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+-            list.CopyResource(&pictures.kept, &shown.texture);
++            list.CopyResource(&pictures.kept, enhanced.map_or(&shown.texture, |e| &e.texture));
+             for ((ours, _), plane) in pictures.over.iter().zip(over) {
+                 list.ResourceBarrier(&[transition(ours, OVER_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+                 list.CopyResource(ours, &plane.0.texture);
+@@ -1613,7 +1628,12 @@ pub(crate) fn present(
+         }
+     });
+     // What the list names, until it has run.
+-    p.retire(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone())));
++    p.retire(Box::new((
++        pictures.clone(),
++        inputs.copies.clone(),
++        feature.clone(),
++        enhanced.cloned(),
++    )));
+     match made {
+         Some(Some(new)) => {
+             if let Some(old) = p.feature.replace(new) {
+@@ -1770,6 +1790,7 @@ fn streamline_frame(
+     host: &Host,
+     swap_chain: &IDXGISwapChain3,
+     shown: &crate::resource::HostTexture,
++    enhanced: Option<&Arc<Enhanced>>,
+     _over: &[Over],
+     size: [u32; 2],
+     window: [u32; 2],
+@@ -1900,21 +1921,38 @@ fn streamline_frame(
+     let mut warped_for_present: Option<ID3D12Resource> = None;
+     let ran = p.run(host, |list| {
+         // SAFETY: an open list of ours; the title's picture read where its
+-        // layout holds a copy's read or bracketed to where one does; our
+-        // picture and input copies in their states of rest, left in them.
++        // layout holds a copy's read or bracketed to where one does; DLSS
++        // 5's in its state of rest, made readable by a draw where drawn
++        // from; our picture and input copies in their states of rest, left
++        // in them.
+         unsafe {
+             if let Some(kept) = &hudless {
+                 if stretch {
+                     let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_SHADER_RESOURCE);
+                     crate::barriers::record_textures(list, &read);
++                    let from = enhanced.map_or(&shown.texture, |e| &e.texture);
++                    if enhanced.is_some() {
++                        list.ResourceBarrier(&[transition(
++                            from,
++                            ENHANCED_REST,
++                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
++                        )]);
++                    }
+                     list.ResourceBarrier(&[transition(kept, PICTURE_REST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+-                    crate::planes::record(host, list, kept, window, format, &shown.texture, format, false);
++                    crate::planes::record(host, list, kept, window, format, from, format, false);
+                     list.ResourceBarrier(&[transition(kept, D3D12_RESOURCE_STATE_RENDER_TARGET, PICTURE_REST)]);
++                    if enhanced.is_some() {
++                        list.ResourceBarrier(&[transition(
++                            from,
++                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
++                            ENHANCED_REST,
++                        )]);
++                    }
+                     crate::barriers::record_textures(list, &unread);
+                 } else {
+                     let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
+                     crate::barriers::record_textures(list, &read);
+-                    let fw_src = if crate::framewarp::with_fg_active() {
++                    let fw_src = if enhanced.is_none() && crate::framewarp::with_fg_active() {
+                         let fw_in = crate::framewarp::WarpFrameInputs {
+                             depth: inputs.copies.depth.clone(),
+                             depth_size: inputs.render,
+@@ -1938,7 +1976,7 @@ fn streamline_frame(
+                     };
+                     let copy_from = fw_src.as_ref().unwrap_or(&shown.texture);
+                     list.ResourceBarrier(&[transition(kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+-                    list.CopyResource(kept, copy_from);
++                    list.CopyResource(kept, enhanced.map_or(copy_from, |e| &e.texture));
+                     list.ResourceBarrier(&[transition(kept, D3D12_RESOURCE_STATE_COPY_DEST, PICTURE_REST)]);
+                     crate::barriers::record_textures(list, &unread);
+                     if fw_src.is_some() {
+@@ -1968,7 +2006,7 @@ fn streamline_frame(
+             }),
+         );
+     });
+-    p.retire(Box::new((hudless.clone(), inputs.copies.clone())));
++    p.retire(Box::new((hudless.clone(), inputs.copies.clone(), enhanced.cloned())));
+     if !ran || !tagged {
+         *held(&SL_WARPED) = None;
+         return off(&mut earlier, &FAILED[Generator::Dlss.index()], "tag_failed");
+@@ -2134,9 +2172,145 @@ fn streamline_frame(
+     false
+ }
+ 
++/// DLSS 5 Neural Rendering's picture of a frame ([`neural_rendering`]): ours,
++/// of the title's picture's size and the swap chain's format, in
++/// [`ENHANCED_REST`] between the lists that use it, each of which holds a
++/// share until it has run.
++pub(crate) struct Enhanced {
++    pub(crate) texture: ID3D12Resource,
++    made_for: ([u32; 2], i32),
++}
++
++/// The state [`Enhanced`] pictures are in between the lists that use them:
++/// the one they are copied from, into the swap chain's buffer or ours.
++const ENHANCED_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_COPY_SOURCE;
++
++static ENHANCED: Mutex<Vec<Arc<Enhanced>>> = Mutex::new(Vec::new());
++
++/// Our list for DLSS 5, run on the graphics queue ahead of frame
++/// generation's and the present's, which read what it writes.
++static NR_SIDE: Mutex<Option<Presenting>> = Mutex::new(None);
++
++/// An idle [`Enhanced`] picture of `size` and `format`, made where none is.
++fn enhanced_picture(size: [u32; 2], format: DXGI_FORMAT) -> Option<Arc<Enhanced>> {
++    let made_for = (size, format.0);
++    let mut pool = held(&ENHANCED);
++    let replace = match copy_slot(&pool, |e| e.made_for == made_for)? {
++        CopySlot::Reuse(index) => return Some(pool[index].clone()),
++        CopySlot::Replace(index) => Some(index),
++        CopySlot::New => None,
++    };
++    let desc = D3D12_RESOURCE_DESC {
++        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++        Width: u64::from(size[0]),
++        Height: size[1],
++        DepthOrArraySize: 1,
++        MipLevels: 1,
++        Format: format,
++        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++        Flags: D3D12_RESOURCE_FLAG_NONE,
++        ..Default::default()
++    };
++    let made = Arc::new(Enhanced {
++        texture: texture(&desc, ENHANCED_REST)?,
++        made_for,
++    });
++    if let Some(index) = replace {
++        pool[index] = made.clone();
++    } else {
++        pool.push(made.clone());
++    }
++    Some(made)
++}
++
++/// The inputs in `slot` for DLSS 5: left for frame generation, which takes
++/// them at the same present, where it runs (`generating`; a clone shares the
++/// copies), else taken, so a frame without a dispatch of its own is not
++/// guided by an earlier one's.
++fn inputs_for_nr<T: Clone>(slot: &mut Option<T>, generating: bool) -> Option<T> {
++    if generating { slot.clone() } else { slot.take() }
++}
++
++/// DLSS 5 Neural Rendering (`crate::dlssnr`) of `shown`, the title's picture
++/// of `size` in the swap chain's `format`, guided by the depth and motion
++/// vectors of the frame's upscaler dispatch where it had one: recorded on a
++/// list of ours run ahead of frame generation's and the present's, into a
++/// picture they read in `shown`'s place. `None`: `shown` is shown as it is
++/// (the frame DLSS 5's feature is made at, or a failure).
++pub(crate) fn neural_rendering(
++    host: &Host,
++    swap_chain: &IDXGISwapChain3,
++    shown: &crate::resource::HostTexture,
++    size: [u32; 2],
++    format: DXGI_FORMAT,
++) -> Option<Arc<Enhanced>> {
++    let _zone = larp_tracy::zone!("DLSS 5: neural rendering");
++    let generating = crate::xefg::presents() || wanted().1 != 0 || generated_each() != 0;
++    let inputs = inputs_for_nr(&mut held(&SUBMITTED), generating);
++    let enhanced = enhanced_picture(size, format)?;
++    let mut side = held(&NR_SIDE);
++    if side.is_none() {
++        *side = Presenting::new(host, swap_chain, (size, format));
++    }
++    let p = side.as_mut()?;
++    let mut applied = None;
++    let ran = p.run(host, |list| {
++        let guides = inputs.as_ref().map(|inputs| crate::dlssnr::Guides {
++            depth: &inputs.copies.depth,
++            vectors: &inputs.copies.vectors,
++            render: inputs.render,
++            vectors_size: inputs.vectors_size,
++            vectors_scale: inputs.vectors_scale,
++            depth_inverted: inputs.depth_inverted,
++            reset: inputs.reset,
++        });
++        // SAFETY: an open list of ours; the title's picture read by shaders,
++        // bracketed to where its layout holds that; DLSS 5's own picture and
++        // ours, and our input copies, in their states of rest, left in them.
++        unsafe {
++            let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_SHADER_RESOURCE);
++            crate::barriers::record_textures(list, &read);
++            applied = crate::dlssnr::apply(host, list, size, format, &shown.texture, None, guides.as_ref());
++            if let Some(applied) = &applied {
++                list.ResourceBarrier(&[
++                    transition(
++                        &applied.bare,
++                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                        D3D12_RESOURCE_STATE_COPY_SOURCE,
++                    ),
++                    transition(&enhanced.texture, ENHANCED_REST, D3D12_RESOURCE_STATE_COPY_DEST),
++                ]);
++                list.CopyResource(&enhanced.texture, &applied.bare);
++                list.ResourceBarrier(&[
++                    transition(
++                        &applied.bare,
++                        D3D12_RESOURCE_STATE_COPY_SOURCE,
++                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                    ),
++                    transition(&enhanced.texture, D3D12_RESOURCE_STATE_COPY_DEST, ENHANCED_REST),
++                ]);
++            }
++            crate::barriers::record_textures(list, &unread);
++        }
++    });
++    let keep_alive = applied.map(|applied| applied.keep_alive);
++    let done = ran && keep_alive.is_some();
++    // What the list names, until it has run.
++    p.retire(Box::new((
++        keep_alive,
++        inputs.map(|inputs| inputs.copies),
++        enhanced.clone(),
++    )));
++    done.then_some(enhanced)
++}
++
+ /// The swap chain's buffers are about to be made again: nothing of ours
+ /// waits to be shown, and no list of ours that names a buffer still runs.
+ pub(crate) fn before_resize() {
++    if let Some(p) = held(&NR_SIDE).as_ref() {
++        p.wait();
++    }
++    crate::dlssnr::before_resize();
+     if crate::streamline::active() && SL_EACH.load(Relaxed) != 0 {
+         // Off for the resize (DLSS-G presents on a thread of its own while
+         // on); the next frame with inputs turns it on again.
+@@ -2235,7 +2409,7 @@ pub(crate) fn report(frames: f64) {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{Arc, AtomicBool, COPY_SLOTS, CopySlot, continuous_interval, copy_slot, dlss_status, recent_presents};
++    use super::{Arc, AtomicBool, COPY_SLOTS, CopySlot, continuous_interval, copy_slot, dlss_status, inputs_for_nr, recent_presents};
+ 
+     #[test]
+     fn dlss_status_separates_configured_and_reported_frames() {
+@@ -2281,6 +2455,19 @@ mod tests {
+         }
+     }
+ 
++
++    #[test]
++    fn neural_rendering_leaves_the_inputs_for_frame_generation() {
++        // Generating: DLSS 5 reads them, and frame generation still finds them.
++        let mut slot = Some("frame 1");
++        assert_eq!(inputs_for_nr(&mut slot, true), Some("frame 1"));
++        assert_eq!(slot.take(), Some("frame 1"));
++        // Not: DLSS 5 takes them, so a later frame is not guided by them.
++        let mut slot = Some("frame 2");
++        assert_eq!(inputs_for_nr(&mut slot, false), Some("frame 2"));
++        assert_eq!(slot, None);
++    }
++
+     #[test]
+     fn input_copy_pool_uses_only_idle_slots() {
+         let pool: Vec<_> = (0..COPY_SLOTS).map(Arc::new).collect();
+diff --git a/crates/larp-gpu/src/dlssnr.rs b/crates/larp-gpu/src/dlssnr.rs
+new file mode 100644
+index 0000000..c49654c
+--- /dev/null
++++ b/crates/larp-gpu/src/dlssnr.rs
+@@ -0,0 +1,1105 @@
++//! Native DLSS 5 Neural Rendering (`DLSS-NR`, NGX Feature `18`) integration.
++//!
++//! Ported from larpcity/larp PR #3157 (morphberry), continuing PR #579
++//! (Git-Uzair), at 174e50bbf2f3459e0774b21367068b37af1b3e22.
++//! Runs post-tonemap on display-encoded SDR frames before frame generation
++//! or presentation, reusing `crate::dlssfg`'s captured depth and motion
++//! vectors. VODKA currently passes the full frame, including its HUD.
++//!
++//! External seam (4 call sites):
++//! - `apps/larp/src/run.rs` -> [`prepare`]
++//! - `crates/larp-gpu/src/dlssfg.rs` -> [`active`], [`apply`], [`before_resize`]
++//! - `crates/larp-gpu/src/host.rs` -> [`poll`], [`active`]
++//! - `crates/larp-gpu/src/overlay/perf.rs` -> [`perf_line`]
++
++pub mod config;
++pub(crate) mod runtime;
++mod shaders;
++mod timing;
++
++use std::any::Any;
++use std::path::Path;
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::{Arc, Mutex, OnceLock};
++use std::time::Instant;
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::*;
++use windows::core::Interface;
++
++use crate::dlss::{Map, Params, succeeded};
++use crate::host::{Host, transition};
++
++use self::config::{
++    BlendMode, BuildKey, ColorFormat, Config, DepthMode, MaskBlend, MvecMode, Preset, Style,
++};
++use self::runtime::{DiscoveredDll, Runtime};
++
++const FAILURES_TO_DISABLE: u32 = 3;
++
++/// Startup readiness discovered by [`prepare`].
++struct Prepared {
++    dll: Option<DiscoveredDll>,
++    summary: String,
++}
++
++static PREPARED: OnceLock<Prepared> = OnceLock::new();
++/// True once [`prepare`] confirms either official NGX Feature 18 or a usable
++/// `nvngx_dlssnr.dll` exists on disk.
++static READY: AtomicBool = AtomicBool::new(false);
++/// Circuit-breaker flag (set after `FAILURES_TO_DISABLE` consecutive evaluate
++/// failures; cleared when the user toggles DLSS 5 off->on or sets `force_rebuild`).
++static TRIPPED: AtomicBool = AtomicBool::new(false);
++
++static EVALUATED: AtomicU64 = AtomicU64::new(0);
++static FAILED: AtomicU64 = AtomicU64::new(0);
++
++/// Called once at startup after `crate::dlss::prepare()`. Never downloads any
++/// binary, never calls `LoadLibraryExW`, and allocates no GPU resources until
++/// the user explicitly enables DLSS 5.
++pub fn prepare(data_dir: Option<&Path>) -> String {
++    let cfg = config::store().snapshot();
++    let official_available = runtime::probe_official_ngx().unwrap_or(false);
++    let dll = runtime::discover_dll(cfg.dll_path.as_deref(), data_dir).and_then(|path| {
++        match runtime::inspect_dll(&path) {
++            Ok(info) => Some(info),
++            Err(why) => {
++                tracing::warn!("dlssnr: {why}");
++                None
++            }
++        }
++    });
++
++    let usable = official_available || dll.is_some();
++    READY.store(usable, Ordering::Relaxed);
++
++    let summary = match (official_available, &dll) {
++        (true, _) => "ready (official driver NGX Feature 18)".to_owned(),
++        (false, Some(info))
++            if info.build == runtime::KnownBuild::Unknown && !cfg.allow_unverified =>
++        {
++            format!(
++                "refused by default (unverified SHA-256 {}… at {}; set allow_unverified=on in dlss5.ini to allow)",
++                &info.sha256[..12],
++                info.path.display()
++            )
++        }
++        (false, Some(info)) => format!(
++            "ready (direct compat: {}, SHA-256 {}…, {})",
++            info.build.label(),
++            &info.sha256[..12],
++            info.path.display()
++        ),
++        (false, None) => {
++            let hint = data_dir
++                .map(|d| {
++                    d.join("runtime")
++                        .join("nvngx_dlssnr.dll")
++                        .display()
++                        .to_string()
++                })
++                .unwrap_or_else(|| "LarpData\\runtime\\nvngx_dlssnr.dll".to_owned());
++            format!(
++                "unavailable (place openNR 310.9.16 nvngx_dlssnr.dll at {hint} or set LARP_DLSS_NR_PATH)"
++            )
++        }
++    };
++
++    tracing::info!(
++        official_available,
++        dll = dll.as_ref().map(|d| d.path.display().to_string()),
++        sha256 = dll.as_ref().map(|d| d.sha256.as_str()),
++        "dlssnr: {summary}"
++    );
++    let _ = PREPARED.set(Prepared {
++        dll,
++        summary: summary.clone(),
++    });
++    summary
++}
++
++/// Registers the `dlss5.ini` path beside `settings.ini` for 1 Hz hot-reload.
++pub fn set_settings_path(settings_path: &Path) {
++    let ini = config::default_ini_path(settings_path);
++    config::store().set_ini_path(ini);
++}
++
++/// Poll even while off or tripped, so an ini edit can enable or re-arm NR.
++pub(crate) fn poll() {
++    if !ready() {
++        return;
++    }
++    let mut s = config::store();
++    s.poll(Instant::now());
++    if s.force_rebuild {
++        TRIPPED.store(false, Ordering::Relaxed);
++    }
++}
++
++/// Fast lock-free predicate for the dispatch and present paths.
++#[inline]
++pub fn active() -> bool {
++    READY.load(Ordering::Relaxed) && !TRIPPED.load(Ordering::Relaxed) && config::enabled_fast()
++}
++
++pub fn ready() -> bool {
++    READY.load(Ordering::Relaxed)
++}
++
++// ---------- Live F10 / settings.ini / hotkey controls ----------
++
++fn update_live(f: impl FnOnce(&mut Config)) {
++    let mut s = config::store();
++    let before = s.snapshot();
++    s.update(Instant::now(), f);
++    let changes = config::changes(&before, &s.snapshot());
++    if !changes.is_empty() {
++        // One line per change, so a run's log shows what the menu (or
++        // settings.ini at start, or a hotkey) gave NR, old -> new.
++        tracing::info!("dlssnr: setting changed: {changes}");
++    }
++    if s.snapshot().enabled {
++        s.ensure_template();
++    }
++}
++
++pub fn ask_enabled(on: bool) {
++    if !on {
++        TRIPPED.store(false, Ordering::Relaxed);
++        timing::clear();
++    } else if TRIPPED.swap(false, Ordering::Relaxed) {
++        tracing::info!("dlssnr: re-armed after previous error");
++    }
++    update_live(|c| c.enabled = on);
++}
++
++pub fn toggle() -> bool {
++    let next = !config::store().snapshot().enabled;
++    ask_enabled(next);
++    tracing::info!(enabled = next, "dlssnr: toggled live (F11)");
++    next
++}
++
++pub fn cycle_split() -> f32 {
++    let mut next = 0.0;
++    update_live(|c| {
++        next = if c.compare_split > 0.05 { 0.0 } else { 0.5 };
++        c.compare_split = next;
++    });
++    tracing::info!(
++        compare_split = next,
++        "dlssnr: split-screen A/B toggled (Ctrl+F11)"
++    );
++    next
++}
++
++pub fn ask_preset(code: u32) {
++    update_live(|c| c.preset = Preset::from_code(code));
++}
++
++pub fn ask_style(code: u32) {
++    update_live(|c| c.style = Style::from_code(code));
++}
++
++pub fn ask_intensity(v: f64) {
++    update_live(|c| c.intensity = (v as f32).clamp(0.0, 2.0));
++}
++
++pub fn ask_local_tone(v: f64) {
++    update_live(|c| c.local_tone = (v as f32).clamp(0.0, 2.0));
++}
++
++pub fn ask_local_structure(v: f64) {
++    update_live(|c| c.local_structure = (v as f32).clamp(0.0, 2.0));
++}
++
++pub fn ask_auto_mask(on: bool) {
++    update_live(|c| c.auto_mask = on);
++}
++
++pub fn ask_skin_structure(v: f64) {
++    update_live(|c| {
++        let f = v as f32;
++        c.skin_structure = if f < 0.0 { -1.0 } else { f.clamp(0.0, 2.0) };
++    });
++}
++
++pub fn ask_mask_blend(code: u32) {
++    update_live(|c| c.mask_blend = MaskBlend::from_code(code));
++}
++
++pub fn ask_passes(count: u32) {
++    update_live(|c| c.passes = count.clamp(1, 2));
++}
++
++pub fn ask_blend_mode(code: u32) {
++    update_live(|c| c.blend_mode = BlendMode::from_code(code));
++}
++
++pub fn ask_mix_amount(v: f64) {
++    update_live(|c| c.mix_amount = (v as f32).clamp(0.0, 1.0));
++}
++
++pub fn ask_depth_mode(code: u32) {
++    update_live(|c| c.depth_mode = DepthMode::from_code(code));
++}
++
++pub fn ask_mvec_mode(code: u32) {
++    update_live(|c| c.mvec_mode = MvecMode::from_code(code));
++}
++
++pub fn ask_compare_split(v: f64) {
++    update_live(|c| c.compare_split = (v as f32).clamp(0.0, 1.0));
++}
++
++/// The configuration NR runs with now (menu, settings.ini, dlss5.ini and
++/// hotkeys applied).
++pub fn current() -> Config {
++    config::store().snapshot()
++}
++
++/// Status string for the `F10` settings menu help area.
++pub fn status() -> String {
++    let cfg = config::store().snapshot();
++    if TRIPPED.load(Ordering::Relaxed) {
++        return "DLSS 5 stopped after errors (see play.log; toggle Off/On to retry)".to_owned();
++    }
++    let Some(prep) = PREPARED.get() else {
++        return "DLSS 5: not initialized".to_owned();
++    };
++    if !READY.load(Ordering::Relaxed) {
++        return format!("DLSS 5: {}", prep.summary);
++    }
++    if !cfg.enabled {
++        return format!("DLSS 5 off — {} (F11 toggles live)", prep.summary);
++    }
++    let gpu = timing::eval_ms()
++        .map(|ms| format!(", {ms:.2} ms GPU"))
++        .unwrap_or_default();
++    let delta = timing::delta_pct()
++        .map(|d| format!(", delta {d:.2}%"))
++        .unwrap_or_default();
++    let split = if cfg.compare_split > 0.01 {
++        format!(", split {}%", (cfg.compare_split * 100.0).round() as u32)
++    } else {
++        String::new()
++    };
++    format!(
++        "DLSS 5 active: Preset {}, {}, {}%{}{}{}{}",
++        cfg.preset.short_name(),
++        cfg.style.short_name(),
++        (cfg.intensity * 100.0).round() as u32,
++        if cfg.passes > 1 { " (2x)" } else { "" },
++        split,
++        gpu,
++        delta
++    )
++}
++
++/// Concise 1-line string for the `F9` performance overlay (`None` when inactive).
++pub(crate) fn perf_line() -> Option<String> {
++    if !active() {
++        return None;
++    }
++    let cfg = config::store().snapshot();
++    let pct = (cfg.intensity * 100.0).round() as u32;
++    let ms = match (timing::eval_ms(), timing::total_ms()) {
++        (Some(e), Some(t)) => format!("{e:.1}/{t:.1} ms"),
++        (Some(e), None) => format!("{e:.1} ms"),
++        _ => "warming".to_owned(),
++    };
++    let delta = timing::delta_pct()
++        .map(|d| format!("  d={d:.2}%"))
++        .unwrap_or_default();
++    Some(format!(
++        "{}/{} {}%  {ms}{delta}",
++        cfg.preset.short_name(),
++        cfg.style.short_name(),
++        pct
++    ))
++}
++
++// ---------- GPU Feature, Surface Pool, and Per-Frame Orchestration ----------
++
++/// Guide buffers forwarded from the frame's upscaler dispatch (if captured).
++pub(crate) struct Guides<'a> {
++    pub depth: &'a ID3D12Resource,
++    pub vectors: &'a ID3D12Resource,
++    pub render: [u32; 2],
++    pub vectors_size: [u32; 2],
++    pub vectors_scale: [f32; 2],
++    pub depth_inverted: bool,
++    pub reset: bool,
++}
++
++/// Result of [`apply`]: caller keeps `keep_alive` until its command list fence
++/// completes on the GPU.
++pub(crate) struct Applied {
++    /// Enhanced pre-HUD frame (in `D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE`).
++    pub bare: ID3D12Resource,
++    /// Enhanced frame with untouched HUD re-composited (only when `shown_with_hud`
++    /// differed from `bare_in`; in `D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE`).
++    #[allow(
++        dead_code,
++        reason = "no HUD-less picture is captured to re-composite over yet"
++    )]
++    pub with_hud: Option<ID3D12Resource>,
++    /// Fence-retirable guard holding textures & feature handles used on `list`.
++    pub keep_alive: Box<dyn Any + Send>,
++}
++
++struct NrFeature {
++    runtime: Arc<Runtime>,
++    handles: Vec<(usize, usize)>, // (handle, params) per pass
++    size: [u32; 2],
++    build: BuildKey,
++    rebuild_epoch: u64,
++}
++
++// SAFETY: NGX handles & params are accessed exclusively under `crate::dlss::lock()`.
++unsafe impl Send for NrFeature {}
++unsafe impl Sync for NrFeature {}
++
++impl Drop for NrFeature {
++    fn drop(&mut self) {
++        for (handle, params) in self.handles.drain(..) {
++            self.runtime.release_feature(handle);
++            let _held = crate::dlss::lock();
++            self.runtime.destroy_params(params as *mut Params);
++        }
++    }
++}
++
++struct Surfaces {
++    size: [u32; 2],
++    nr_format: DXGI_FORMAT,
++    out_format: DXGI_FORMAT,
++    /// Ping-pong textures for NR input/output (at rest in `NON_PIXEL_SHADER_RESOURCE`).
++    nr_a: ID3D12Resource,
++    nr_b: ID3D12Resource,
++    /// Optional constant `ControlMask` (`R8G8B8A8_UNORM`, at rest in `NON_PIXEL_SHADER_RESOURCE`).
++    mask: ID3D12Resource,
++    /// Zeroed fallback guide textures (`64x64`) so `DLSSNR.Depth` and `DLSSNR.MVec`
++    /// are never passed as `NULL` (menus, loading screens, or `depth=off`/`mvec=off`).
++    zero_depth: ID3D12Resource,
++    zero_mvec: ID3D12Resource,
++    /// Double-buffered resolved outputs (at rest in `NON_PIXEL_SHADER_RESOURCE`).
++    out_bare: [ID3D12Resource; 2],
++    out_hud: [ID3D12Resource; 2],
++}
++
++// SAFETY: D3D12 resources are free-threaded.
++unsafe impl Send for Surfaces {}
++unsafe impl Sync for Surfaces {}
++
++struct Session {
++    runtime: Option<Arc<Runtime>>,
++    feature: Option<Arc<NrFeature>>,
++    surfaces: Option<Arc<Surfaces>>,
++    timer: Option<timing::GpuTimer>,
++    next_out: usize,
++    last_eval_epoch: u64,
++    last_log: Instant,
++    failures: u32,
++}
++
++static SESSION: Mutex<Option<Session>> = Mutex::new(None);
++
++fn lock_session() -> std::sync::MutexGuard<'static, Option<Session>> {
++    SESSION.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++fn make_uav_texture(size: [u32; 2], format: DXGI_FORMAT) -> Option<ID3D12Resource> {
++    let desc = D3D12_RESOURCE_DESC {
++        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++        Width: u64::from(size[0]),
++        Height: size[1],
++        DepthOrArraySize: 1,
++        MipLevels: 1,
++        Format: format,
++        SampleDesc: DXGI_SAMPLE_DESC {
++            Count: 1,
++            Quality: 0,
++        },
++        Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
++        ..Default::default()
++    };
++    crate::dlssfg::texture(&desc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
++}
++
++fn make_zero_guide(format: DXGI_FORMAT) -> Option<ID3D12Resource> {
++    let desc = D3D12_RESOURCE_DESC {
++        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++        Width: 64,
++        Height: 64,
++        DepthOrArraySize: 1,
++        MipLevels: 1,
++        Format: format,
++        SampleDesc: DXGI_SAMPLE_DESC {
++            Count: 1,
++            Quality: 0,
++        },
++        Flags: D3D12_RESOURCE_FLAG_NONE,
++        ..Default::default()
++    };
++    crate::dlssfg::texture(&desc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
++}
++
++impl Surfaces {
++    fn new(size: [u32; 2], nr_format: DXGI_FORMAT, out_format: DXGI_FORMAT) -> Option<Self> {
++        Some(Self {
++            size,
++            nr_format,
++            out_format,
++            nr_a: make_uav_texture(size, nr_format)?,
++            nr_b: make_uav_texture(size, nr_format)?,
++            mask: make_uav_texture(size, DXGI_FORMAT_R8G8B8A8_UNORM)?,
++            zero_depth: make_zero_guide(DXGI_FORMAT_R32_FLOAT)?,
++            zero_mvec: make_zero_guide(DXGI_FORMAT_R16G16_FLOAT)?,
++            out_bare: [
++                make_uav_texture(size, out_format)?,
++                make_uav_texture(size, out_format)?,
++            ],
++            out_hud: [
++                make_uav_texture(size, out_format)?,
++                make_uav_texture(size, out_format)?,
++            ],
++        })
++    }
++}
++
++fn set_model_tuning(map: &Map, cfg: &Config, pass_idx: usize) {
++    let local_tone = if pass_idx == 0 { cfg.local_tone } else { 0.0 };
++    map.set_f32(c"DLSSNR.Intensity", cfg.intensity);
++    map.set_u32(c"DLSSNR.Style", cfg.style as u32);
++    map.set_f32(c"DLSSNR.LocalToneStrength", local_tone);
++    map.set_f32(c"DLSSNR.LocalStructureStrength", cfg.local_structure);
++    map.set_f32(c"DLSSNR.SkinStructureStrength", cfg.skin_structure);
++    map.set_u32(c"DLSSNR.UseAutoMask", u32::from(cfg.auto_mask));
++}
++
++fn create_nr_feature(
++    runtime: &Arc<Runtime>,
++    list: &ID3D12GraphicsCommandList,
++    size: [u32; 2],
++    cfg: &Config,
++    build: BuildKey,
++    rebuild_epoch: u64,
++) -> Result<NrFeature, String> {
++    let passes = build.passes.clamp(1, 2) as usize;
++    let mut handles = Vec::with_capacity(passes);
++    for pass_idx in 0..passes {
++        let _held = crate::dlss::lock();
++        let map = runtime.allocate_params()?;
++        // `nvngx_dlssnr.dll` 310.9.16 latches all tuning parameters at CreateFeature(18)
++        // time (see OptiScaler DlssNr_Proxy.cpp); every key must be populated BEFORE create.
++        map.set_u32(c"CreationNodeMask", 1);
++        map.set_u32(c"VisibilityNodeMask", 1);
++        map.set_u32(c"Width", size[0]);
++        map.set_u32(c"Height", size[1]);
++        map.set_u32(c"OutWidth", size[0]);
++        map.set_u32(c"OutHeight", size[1]);
++        map.set_u32(c"DLSSNR.Enabled", 1);
++        map.set_u32(c"DLSSNR.Width", size[0]);
++        map.set_u32(c"DLSSNR.Height", size[1]);
++        map.set_u32(c"DLSSNR.Hint.Render.Preset", build.preset as u32);
++        map.set_f32(c"DLSSNR.ScalingRatio", 1.0);
++        set_model_tuning(&map, cfg, pass_idx);
++        map.set_u32(c"DLSSNR.UICorrection", 1);
++        map.set_resource(c"DLSSNR.ControlMask", std::ptr::null_mut());
++        map.set_resource(c"DLSSNR.UI", std::ptr::null_mut());
++        map.set_resource(c"DLSSNR.UIAlpha", std::ptr::null_mut());
++        map.set_resource(c"DLSSNR.Backbuffer", std::ptr::null_mut());
++        for zero_key in [
++            c"DLSSNR.UISubrectBaseX",
++            c"DLSSNR.UISubrectBaseY",
++            c"DLSSNR.UISubrectWidth",
++            c"DLSSNR.UISubrectHeight",
++            c"DLSSNR.UIAlphaSubrectBaseX",
++            c"DLSSNR.UIAlphaSubrectBaseY",
++            c"DLSSNR.UIAlphaSubrectWidth",
++            c"DLSSNR.UIAlphaSubrectHeight",
++            c"DLSSNR.BackbufferSubrectBaseX",
++            c"DLSSNR.BackbufferSubrectBaseY",
++            c"DLSSNR.BackbufferSubrectWidth",
++            c"DLSSNR.BackbufferSubrectHeight",
++        ] {
++            map.set_u32(zero_key, 0);
++        }
++        match runtime.create_feature(list, map.params) {
++            Ok(handle) => handles.push((handle, map.params as usize)),
++            Err(code) => {
++                runtime.destroy_params(map.params);
++                drop(_held);
++                for (h, p) in handles.drain(..) {
++                    runtime.release_feature(h);
++                    let _reheld = crate::dlss::lock();
++                    runtime.destroy_params(p as *mut Params);
++                }
++                return Err(format!(
++                    "CreateFeature(18, pass {pass_idx}) failed ({code:#x}) for {}x{} Preset {}",
++                    size[0],
++                    size[1],
++                    build.preset.short_name()
++                ));
++            }
++        }
++    }
++    tracing::info!(
++        size = format_args!("{}x{}", size[0], size[1]),
++        preset = build.preset.short_name(),
++        style = cfg.style.short_name(),
++        intensity = cfg.intensity,
++        local_tone = cfg.local_tone,
++        local_structure = cfg.local_structure,
++        skin_structure = cfg.skin_structure,
++        auto_mask = cfg.auto_mask,
++        passes,
++        format = ?build.color_format,
++        backend = %runtime.summary(),
++        "dlssnr: feature created"
++    );
++    Ok(NrFeature {
++        runtime: runtime.clone(),
++        handles,
++        size,
++        build,
++        rebuild_epoch,
++    })
++}
++
++fn set_subrect(map: &Map, prefix: &str, size: [u32; 2]) {
++    use std::ffi::CString;
++    for (suffix, val) in [
++        ("SubrectBaseX", 0u32),
++        ("SubrectBaseY", 0u32),
++        ("SubrectWidth", size[0]),
++        ("SubrectHeight", size[1]),
++    ] {
++        if let Ok(name) = CString::new(format!("{prefix}{suffix}")) {
++            map.set_u32(&name, val);
++        }
++    }
++}
++
++/// Evaluates DLSS 5 Neural Rendering into `list` on `GRAPHICS`.
++///
++/// Preconditions:
++/// - `bare_in` is in `D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE` (display-encoded SDR, pre-HUD).
++/// - `shown_with_hud`, if provided, is also in `D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE`.
++/// - `guides`, if provided, has `depth` and `vectors` in `D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE`.
++///
++/// Leaves all input textures in `D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE`.
++pub(crate) fn apply(
++    host: &Host,
++    list: &ID3D12GraphicsCommandList,
++    size: [u32; 2],
++    src_format: DXGI_FORMAT,
++    bare_in: &ID3D12Resource,
++    shown_with_hud: Option<&ID3D12Resource>,
++    guides: Option<&Guides<'_>>,
++) -> Option<Applied> {
++    if !READY.load(Ordering::Relaxed) || TRIPPED.load(Ordering::Relaxed) {
++        return None;
++    }
++    let (cfg, applied_build, eval_epoch, rebuild_epoch, force_reset) = {
++        let mut s = config::store();
++        let cfg = s.snapshot();
++        if !cfg.enabled {
++            return None;
++        }
++        s.ensure_template();
++        let force_reset = std::mem::take(&mut s.force_reset);
++        if std::mem::take(&mut s.force_rebuild) {
++            s.rebuild_epoch = s.rebuild_epoch.wrapping_add(1);
++        }
++        (
++            cfg,
++            s.applied_build,
++            s.eval_epoch,
++            s.rebuild_epoch,
++            force_reset,
++        )
++    };
++
++    let shaders = match shaders::shared(&host.device) {
++        Ok(s) => s,
++        Err(why) => {
++            tracing::error!("dlssnr: {why}; disabling for this session");
++            TRIPPED.store(true, Ordering::Relaxed);
++            return None;
++        }
++    };
++
++    let mut guard = lock_session();
++    let session = guard.get_or_insert_with(|| Session {
++        runtime: None,
++        feature: None,
++        surfaces: None,
++        timer: host
++            .graphics_timestamp_frequency()
++            .and_then(|f| timing::GpuTimer::new(&host.device, f)),
++        next_out: 0,
++        last_eval_epoch: eval_epoch,
++        last_log: Instant::now(),
++        failures: 0,
++    });
++
++    if session.runtime.is_none() {
++        let discovered = PREPARED.get().and_then(|p| p.dll.as_ref());
++        match Runtime::open(&cfg, discovered) {
++            Ok(rt) => {
++                tracing::info!(backend = %rt.summary(), "dlssnr: runtime initialized");
++                session.runtime = Some(Arc::new(rt));
++            }
++            Err(why) => {
++                tracing::error!("dlssnr: runtime init failed: {why}");
++                TRIPPED.store(true, Ordering::Relaxed);
++                return None;
++            }
++        }
++    }
++    let runtime = session.runtime.as_ref()?.clone();
++
++    let nr_format = match applied_build.color_format {
++        ColorFormat::Fp16 => DXGI_FORMAT_R16G16B16A16_FLOAT,
++        ColorFormat::Rgba8 => DXGI_FORMAT_R8G8B8A8_UNORM,
++    };
++    let out_format = crate::host::swap_format(src_format).unwrap_or(DXGI_FORMAT_R8G8B8A8_UNORM);
++    let build = applied_build;
++
++    let mut retired: Vec<Box<dyn Any + Send>> = Vec::new();
++    let surfaces_ok = session
++        .surfaces
++        .as_ref()
++        .is_some_and(|s| s.size == size && s.nr_format == nr_format && s.out_format == out_format);
++    if !surfaces_ok {
++        if let Some(old) = session.surfaces.take() {
++            retired.push(Box::new(old));
++        }
++        session.surfaces = Surfaces::new(size, nr_format, out_format).map(Arc::new);
++    }
++    let surfaces = session.surfaces.as_ref()?.clone();
++
++    let feature_ok = session
++        .feature
++        .as_ref()
++        .is_some_and(|f| f.size == size && f.build == build && f.rebuild_epoch == rebuild_epoch);
++    if !feature_ok {
++        if let Some(old) = session.feature.take() {
++            retired.push(Box::new(old));
++        }
++        match create_nr_feature(&runtime, list, size, &cfg, build, rebuild_epoch) {
++            Ok(feat) => {
++                session.feature = Some(Arc::new(feat));
++                // Creation commands must execute on the GPU before the first EvaluateFeature(18);
++                // skip evaluate on this 1 creation frame and evaluate starting on the next frame.
++                session.last_eval_epoch = eval_epoch.wrapping_sub(1);
++                return None;
++            }
++            Err(why) => {
++                tracing::error!("dlssnr: {why}");
++                session.failures += 1;
++                FAILED.fetch_add(1, Ordering::Relaxed);
++                if session.failures >= FAILURES_TO_DISABLE {
++                    TRIPPED.store(true, Ordering::Relaxed);
++                }
++                return None;
++            }
++        }
++    }
++    let feature = session.feature.as_ref()?.clone();
++
++    let out_slot = session.next_out % 2;
++    session.next_out = session.next_out.wrapping_add(1);
++    let reset =
++        force_reset || session.last_eval_epoch != eval_epoch || guides.is_some_and(|g| g.reset);
++    session.last_eval_epoch = eval_epoch;
++
++    let timer_slot = session.timer.as_mut().map(|t| t.begin(list));
++    let delta_uav = session.timer.as_ref().map(|t| t.delta_uav().clone());
++
++    // PASS 0: prepare display-encoded SDR input into `surfaces.nr_a` (+ optional control mask).
++    let write_mask = cfg.control_mask_rgb.is_some();
++    // SAFETY: open command list; resources start in `NON_PIXEL_SHADER_RESOURCE`.
++    unsafe {
++        if write_mask {
++            list.ResourceBarrier(&[
++                transition(
++                    &surfaces.nr_a,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                ),
++                transition(
++                    &surfaces.mask,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                ),
++            ]);
++        } else {
++            list.ResourceBarrier(&[transition(
++                &surfaces.nr_a,
++                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++            )]);
++        }
++    }
++    shaders.record_prep(
++        &host.device,
++        list,
++        size,
++        bare_in,
++        src_format,
++        &surfaces.nr_a,
++        nr_format,
++        write_mask.then_some(&surfaces.mask),
++        cfg.control_mask_rgb,
++        delta_uav.as_ref(),
++    );
++    // SAFETY: transition prepared input back to SRV for NGX evaluate.
++    unsafe {
++        if write_mask {
++            list.ResourceBarrier(&[
++                transition(
++                    &surfaces.nr_a,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                ),
++                transition(
++                    &surfaces.mask,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                ),
++            ]);
++        } else {
++            list.ResourceBarrier(&[transition(
++                &surfaces.nr_a,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++            )]);
++        }
++    }
++
++    // Evaluate 1 or 2 DLSS-NR passes (ping-ponging nr_a -> nr_b [-> nr_a]).
++    if let (Some(t), Some(slot)) = (session.timer.as_ref(), timer_slot) {
++        t.mark_eval_start(list, slot);
++    }
++    let ngx = crate::dlss::ngx()?;
++    let mut final_nr_in_b = true;
++    let mut eval_error: Option<u32> = None;
++
++    for (pass_idx, &(handle, params_raw)) in feature.handles.iter().enumerate() {
++        let (in_tex, out_tex) = if pass_idx % 2 == 0 {
++            (&surfaces.nr_a, &surfaces.nr_b)
++        } else {
++            (&surfaces.nr_b, &surfaces.nr_a)
++        };
++        final_nr_in_b = pass_idx % 2 == 0;
++
++        // SAFETY: output enters UAV for NGX evaluate.
++        unsafe {
++            list.ResourceBarrier(&[transition(
++                out_tex,
++                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++            )]);
++        }
++
++        let res = {
++            let _held = crate::dlss::lock();
++            let map = Map {
++                params: params_raw as *mut Params,
++                layout: ngx.layout,
++            };
++            map.set_resource(c"DLSSNR.Color", in_tex.as_raw());
++            map.set_resource(c"DLSSNR.Output", out_tex.as_raw());
++            set_subrect(&map, "DLSSNR.Color", size);
++            set_subrect(&map, "DLSSNR.Output", size);
++
++            // Depth input: always provide a valid non-null resource (fallback 64x64 zero depth).
++            let (depth_res, depth_size, depth_inv) = match (cfg.depth_mode, guides) {
++                (DepthMode::Off, _) | (_, None) => (&surfaces.zero_depth, [64, 64], 0u32),
++                (DepthMode::Engine, Some(g)) => (g.depth, g.render, u32::from(g.depth_inverted)),
++                (DepthMode::Inverted, Some(g)) => (g.depth, g.render, 1u32),
++                (DepthMode::Normal, Some(g)) => (g.depth, g.render, 0u32),
++            };
++            map.set_resource(c"DLSSNR.Depth", depth_res.as_raw());
++            map.set_u32(c"DLSSNR.DepthInverted", depth_inv);
++            set_subrect(&map, "DLSSNR.Depth", depth_size);
++
++            // Motion vectors: always provide a valid non-null resource (fallback 64x64 zero MVs).
++            let (mvec_res, mvec_size, mv_scale) = match (cfg.mvec_mode, guides) {
++                (MvecMode::Off, _) | (_, None) => (&surfaces.zero_mvec, [64, 64], [0.0f32, 0.0]),
++                (MvecMode::Zero, Some(_)) => (&surfaces.zero_mvec, [64, 64], [0.0, 0.0]),
++                (mode, Some(g)) => {
++                    let base = [
++                        if g.vectors_scale[0] == 0.0 {
++                            1.0
++                        } else {
++                            g.vectors_scale[0]
++                        },
++                        if g.vectors_scale[1] == 0.0 {
++                            1.0
++                        } else {
++                            g.vectors_scale[1]
++                        },
++                    ];
++                    let sign = match mode {
++                        MvecMode::Invert => [-1.0, -1.0],
++                        MvecMode::InvertX => [-1.0, 1.0],
++                        MvecMode::InvertY => [1.0, -1.0],
++                        _ => [1.0, 1.0],
++                    };
++                    (
++                        g.vectors,
++                        g.vectors_size,
++                        [
++                            base[0] * sign[0] * cfg.mvec_scale_mul[0],
++                            base[1] * sign[1] * cfg.mvec_scale_mul[1],
++                        ],
++                    )
++                }
++            };
++            map.set_resource(c"DLSSNR.MVec", mvec_res.as_raw());
++            map.set_f32(c"DLSSNR.MVecScaleX", mv_scale[0]);
++            map.set_f32(c"DLSSNR.MVecScaleY", mv_scale[1]);
++            set_subrect(&map, "DLSSNR.MVec", mvec_size);
++
++            // Optional ControlMask (only set MaskBlendMode when a real mask is bound).
++            if write_mask {
++                map.set_resource(c"DLSSNR.ControlMask", surfaces.mask.as_raw());
++                set_subrect(&map, "DLSSNR.ControlMask", size);
++                map.set_u32(c"DLSSNR.MaskBlendMode", cfg.mask_blend as u32);
++            } else {
++                map.set_resource(c"DLSSNR.ControlMask", std::ptr::null_mut());
++            }
++
++            // Scalar controls (unsigned ints matching NGX 310.9.16 parameter types).
++            map.set_u32(c"DLSSNR.Enabled", 1);
++            map.set_u32(c"DLSSNR.Width", size[0]);
++            map.set_u32(c"DLSSNR.Height", size[1]);
++            map.set_u32(c"DLSSNR.Reset", u32::from(reset));
++            set_model_tuning(&map, &cfg, pass_idx);
++
++            runtime.evaluate_feature(list, handle, map.params)
++        };
++
++        // SAFETY: restore output to SRV for next pass or resolve shader.
++        unsafe {
++            list.ResourceBarrier(&[transition(
++                out_tex,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++            )]);
++        }
++
++        if !succeeded(res) {
++            eval_error = Some(res);
++            break;
++        }
++    }
++
++    if let (Some(t), Some(slot)) = (session.timer.as_ref(), timer_slot) {
++        t.mark_eval_end(list, slot);
++    }
++
++    if let Some(code) = eval_error {
++        if let (Some(t), Some(slot)) = (session.timer.as_mut(), timer_slot) {
++            t.end(list, slot);
++        }
++        FAILED.fetch_add(1, Ordering::Relaxed);
++        session.failures += 1;
++        tracing::error!(
++            result = format_args!("{code:#x}"),
++            failures = session.failures,
++            "dlssnr: EvaluateFeature(18) failed"
++        );
++        if session.failures >= FAILURES_TO_DISABLE {
++            tracing::error!(
++                "dlssnr: {FAILURES_TO_DISABLE} consecutive failures; disabling DLSS 5 (toggle F11 or F10 to retry)"
++            );
++            TRIPPED.store(true, Ordering::Relaxed);
++        }
++        return None;
++    }
++
++    session.failures = 0;
++    EVALUATED.fetch_add(1, Ordering::Relaxed);
++
++    // PASS 1: resolve NR output (+ optional single-plane HUD re-composite + split-screen A/B).
++    let nr_result = if final_nr_in_b {
++        &surfaces.nr_b
++    } else {
++        &surfaces.nr_a
++    };
++    let dst_bare = &surfaces.out_bare[out_slot];
++    let dst_hud = &surfaces.out_hud[out_slot];
++
++    // SAFETY: transition resolved output(s) to UAV, run resolve pass, restore to SRV.
++    unsafe {
++        if shown_with_hud.is_some() {
++            list.ResourceBarrier(&[
++                transition(
++                    dst_bare,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                ),
++                transition(
++                    dst_hud,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                ),
++            ]);
++        } else {
++            list.ResourceBarrier(&[transition(
++                dst_bare,
++                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++            )]);
++        }
++    }
++
++    shaders.record_resolve(
++        &host.device,
++        list,
++        size,
++        bare_in,
++        src_format,
++        nr_result,
++        nr_format,
++        dst_bare,
++        out_format,
++        shown_with_hud.map(|src_hud| (src_hud, dst_hud)),
++        delta_uav.as_ref(),
++        cfg.blend_mode as u32,
++        cfg.mix_amount,
++        cfg.compare_split,
++        cfg.hud_delta_gain,
++    );
++
++    // SAFETY: transition resolved output(s) back to SRV for caller (`dlssfg` or `host` present).
++    unsafe {
++        if shown_with_hud.is_some() {
++            list.ResourceBarrier(&[
++                transition(
++                    dst_bare,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                ),
++                transition(
++                    dst_hud,
++                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++                ),
++            ]);
++        } else {
++            list.ResourceBarrier(&[transition(
++                dst_bare,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++            )]);
++        }
++    }
++
++    if let (Some(t), Some(slot)) = (session.timer.as_mut(), timer_slot) {
++        t.end(list, slot);
++    }
++
++    if session.last_log.elapsed() >= std::time::Duration::from_secs(5) {
++        session.last_log = Instant::now();
++        let depth_fmt = guides
++            .map(|g| unsafe { g.depth.GetDesc().Format.0 })
++            .unwrap_or(0);
++        let mvec_fmt = guides
++            .map(|g| unsafe { g.vectors.GetDesc().Format.0 })
++            .unwrap_or(0);
++        tracing::info!(
++            evaluated = EVALUATED.load(Ordering::Relaxed),
++            eval_ms = timing::eval_ms()
++                .map(|v| format!("{v:.2}"))
++                .unwrap_or_else(|| "?".into()),
++            total_ms = timing::total_ms()
++                .map(|v| format!("{v:.2}"))
++                .unwrap_or_else(|| "?".into()),
++            delta_pct = timing::delta_pct()
++                .map(|v| format!("{v:.2}%"))
++                .unwrap_or_else(|| "?".into()),
++            guides = guides.is_some(),
++            depth_fmt,
++            mvec_fmt,
++            hudless = shown_with_hud.is_some(),
++            preset = cfg.preset.short_name(),
++            style = cfg.style.short_name(),
++            intensity = cfg.intensity,
++            local_tone = cfg.local_tone,
++            local_structure = cfg.local_structure,
++            "dlssnr: running"
++        );
++    }
++
++    retired.push(Box::new((feature, surfaces.clone())));
++    Some(Applied {
++        bare: dst_bare.clone(),
++        with_hud: shown_with_hud.map(|_| dst_hud.clone()),
++        keep_alive: Box::new(retired),
++    })
++}
++
++/// Drops resolution-dependent DLSS-NR feature handles and surfaces after the
++/// caller has drained `GRAPHICS` / `present_queue` before `ResizeBuffers`.
++pub(crate) fn before_resize() {
++    let mut guard = lock_session();
++    if let Some(session) = guard.as_mut() {
++        session.feature = None;
++        session.surfaces = None;
++        timing::clear();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::time::{Duration, SystemTime, UNIX_EPOCH};
++
++    #[test]
++    fn ini_polling_can_enable_nr_while_off_and_rearm_it_after_failure() {
++        let stamp = SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .unwrap()
++            .as_nanos();
++        let path =
++            std::env::temp_dir().join(format!("vodka-nr-{}-{stamp}.ini", std::process::id()));
++        std::fs::write(&path, "enabled = off\n").unwrap();
++        config::store().set_ini_path(path.clone());
++        READY.store(true, Ordering::Relaxed);
++        assert!(!current().enabled);
++
++        std::fs::write(&path, "enabled = on\n").unwrap();
++        let changed = SystemTime::now() + Duration::from_secs(2);
++        std::fs::OpenOptions::new()
++            .write(true)
++            .open(&path)
++            .unwrap()
++            .set_modified(changed)
++            .unwrap();
++        poll();
++        assert!(current().enabled);
++
++        TRIPPED.store(true, Ordering::Relaxed);
++        std::fs::write(&path, "enabled = on\nforce_rebuild = 1\n").unwrap();
++        std::fs::OpenOptions::new()
++            .write(true)
++            .open(&path)
++            .unwrap()
++            .set_modified(changed + Duration::from_secs(2))
++            .unwrap();
++        std::thread::sleep(Duration::from_millis(1050));
++        poll();
++        assert!(!TRIPPED.load(Ordering::Relaxed));
++        assert!(config::store().force_rebuild);
++
++        ask_enabled(false);
++        READY.store(false, Ordering::Relaxed);
++        std::fs::remove_file(path).unwrap();
++    }
++}
+diff --git a/crates/larp-gpu/src/dlssnr/config.rs b/crates/larp-gpu/src/dlssnr/config.rs
+new file mode 100644
+index 0000000..85a8fab
+--- /dev/null
++++ b/crates/larp-gpu/src/dlssnr/config.rs
+@@ -0,0 +1,1056 @@
++//! Live configuration, environment overrides, and hot-reloaded `dlss5.ini`
++//! for DLSS 5 Neural Rendering (`crate::dlssnr`).
++//!
++//! Precedence (highest wins):
++//! 1. Live `F10` / `F11` changes made after the last `dlss5.ini` reload (or
++//!    re-applied when `dlss5.ini` changes on disk — whichever changed last).
++//! 2. `dlss5.ini` beside `settings.ini` (polled at most once per second via
++//!    file mtime, zero per-frame disk I/O).
++//! 3. `settings.ini` (`dlss_nr*` keys via `larp_hle::settings`).
++//! 4. Environment variables: only `LARP_DLSS_NR` (on/off) and
++//!    `LARP_DLSS_NR_PATH` (DLL location); all tuning lives in `dlss5.ini` / `F10`.
++//! 5. Safe defaults (`enabled = false`, Preset B, Remix-recommended strengths).
++
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::{Mutex, OnceLock};
++use std::time::{Duration, Instant, SystemTime};
++
++/// Debounce window before create-time changes (`preset`, `passes`, `format`)
++/// rebuild the NGX feature, preventing driver latch exhaustion while scrolling
++/// values in `F10`.
++pub(crate) const REBUILD_DEBOUNCE: Duration = Duration::from_millis(250);
++
++/// How often `dlss5.ini` mtime is checked for live edits.
++const INI_POLL_INTERVAL: Duration = Duration::from_secs(1);
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Backend {
++    Auto,
++    Direct,
++    Ngx,
++}
++
++impl Backend {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "auto" => Some(Self::Auto),
++            "direct" | "compat" | "opennr" => Some(Self::Direct),
++            "ngx" | "official" | "driver" => Some(Self::Ngx),
++            _ => None,
++        }
++    }
++
++    pub const fn as_str(self) -> &'static str {
++        match self {
++            Self::Auto => "auto",
++            Self::Direct => "direct",
++            Self::Ngx => "ngx",
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Preset {
++    Default = 0,
++    A = 1,
++    B = 2,
++}
++
++impl Preset {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "0" | "default" => Some(Self::Default),
++            "1" | "a" | "preset_a" | "main" => Some(Self::A),
++            "2" | "b" | "preset_b" | "fast" | "light" => Some(Self::B),
++            _ => None,
++        }
++    }
++
++    pub const fn from_code(v: u32) -> Self {
++        match v {
++            0 => Self::Default,
++            1 => Self::A,
++            _ => Self::B,
++        }
++    }
++
++    pub const fn short_name(self) -> &'static str {
++        match self {
++            Self::Default => "Def",
++            Self::A => "A",
++            Self::B => "B",
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Style {
++    Default = 0,
++    Natural = 1,
++    Cinematic = 2,
++}
++
++impl Style {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "0" | "default" | "a" => Some(Self::Default),
++            "1" | "natural" | "b" => Some(Self::Natural),
++            "2" | "cinematic" | "c" => Some(Self::Cinematic),
++            _ => None,
++        }
++    }
++
++    pub const fn from_code(v: u32) -> Self {
++        match v {
++            1 => Self::Natural,
++            2 => Self::Cinematic,
++            _ => Self::Default,
++        }
++    }
++
++    pub const fn short_name(self) -> &'static str {
++        match self {
++            Self::Default => "Def",
++            Self::Natural => "Nat",
++            Self::Cinematic => "Cin",
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum MaskBlend {
++    None = 0,
++    Mean = 1,
++    Min = 2,
++    Max = 3,
++}
++
++impl MaskBlend {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "0" | "none" => Some(Self::None),
++            "1" | "mean" => Some(Self::Mean),
++            "2" | "min" => Some(Self::Min),
++            "3" | "max" => Some(Self::Max),
++            _ => None,
++        }
++    }
++
++    pub const fn from_code(v: u32) -> Self {
++        match v {
++            0 => Self::None,
++            1 => Self::Mean,
++            3 => Self::Max,
++            _ => Self::Min,
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum ColorFormat {
++    Fp16,
++    Rgba8,
++}
++
++impl ColorFormat {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "fp16" | "rgba16f" | "f16" | "16" => Some(Self::Fp16),
++            "rgba8" | "u8" | "8" | "unorm8" => Some(Self::Rgba8),
++            _ => None,
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum BlendMode {
++    Direct = 0,
++    Mix = 1,
++    Ratio = 2,
++}
++
++impl BlendMode {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "0" | "direct" | "replace" => Some(Self::Direct),
++            "1" | "mix" | "lerp" | "blend" => Some(Self::Mix),
++            "2" | "ratio" | "luma" => Some(Self::Ratio),
++            _ => None,
++        }
++    }
++
++    pub const fn from_code(v: u32) -> Self {
++        match v {
++            1 => Self::Mix,
++            2 => Self::Ratio,
++            _ => Self::Direct,
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum DepthMode {
++    Engine = 0,
++    Inverted = 1,
++    Normal = 2,
++    Off = 3,
++}
++
++impl DepthMode {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "0" | "engine" | "auto" => Some(Self::Engine),
++            "1" | "inverted" | "inv" | "reversed" => Some(Self::Inverted),
++            "2" | "normal" | "non_inverted" | "forward" => Some(Self::Normal),
++            "3" | "off" | "none" | "disabled" => Some(Self::Off),
++            _ => None,
++        }
++    }
++
++    pub const fn from_code(v: u32) -> Self {
++        match v {
++            1 => Self::Inverted,
++            2 => Self::Normal,
++            3 => Self::Off,
++            _ => Self::Engine,
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum MvecMode {
++    Engine = 0,
++    Invert = 1,
++    InvertX = 2,
++    InvertY = 3,
++    Zero = 4,
++    Off = 5,
++}
++
++impl MvecMode {
++    pub fn parse(s: &str) -> Option<Self> {
++        match s.trim().to_ascii_lowercase().as_str() {
++            "0" | "engine" | "auto" => Some(Self::Engine),
++            "1" | "invert" | "flip" => Some(Self::Invert),
++            "2" | "invert_x" | "flip_x" => Some(Self::InvertX),
++            "3" | "invert_y" | "flip_y" => Some(Self::InvertY),
++            "4" | "zero" => Some(Self::Zero),
++            "5" | "off" | "none" | "disabled" => Some(Self::Off),
++            _ => None,
++        }
++    }
++
++    pub const fn from_code(v: u32) -> Self {
++        match v {
++            1 => Self::Invert,
++            2 => Self::InvertX,
++            3 => Self::InvertY,
++            4 => Self::Zero,
++            5 => Self::Off,
++            _ => Self::Engine,
++        }
++    }
++}
++
++/// Complete DLSS 5 Neural Rendering configuration snapshot.
++#[derive(Debug, Clone, PartialEq)]
++pub struct Config {
++    pub enabled: bool,
++    pub backend: Backend,
++    pub dll_path: Option<PathBuf>,
++    pub allow_unverified: bool,
++    pub preset: Preset,
++    pub style: Style,
++    pub intensity: f32,
++    pub local_tone: f32,
++    pub local_structure: f32,
++    pub auto_mask: bool,
++    pub skin_structure: f32,
++    pub mask_blend: MaskBlend,
++    pub passes: u32,
++    pub color_format: ColorFormat,
++    pub blend_mode: BlendMode,
++    pub mix_amount: f32,
++    pub depth_mode: DepthMode,
++    pub mvec_mode: MvecMode,
++    pub mvec_scale_mul: [f32; 2],
++    pub compare_split: f32,
++    pub hud_delta_gain: f32,
++    pub control_mask_rgb: Option<[f32; 3]>,
++}
++
++impl Default for Config {
++    fn default() -> Self {
++        Self {
++            enabled: false,
++            backend: Backend::Auto,
++            dll_path: None,
++            allow_unverified: false,
++            preset: Preset::B,
++            // Safe colour defaults: `natural`, no local tone mapping and a 60% mix
++            // keep the title's grade (the model's `default` style with local tone
++            // 0.5 shifted hues and crushed shadows in SDR on the 5090 runs).
++            style: Style::Natural,
++            intensity: 1.0,
++            local_tone: 0.0,
++            local_structure: 0.8,
++            auto_mask: true,
++            skin_structure: 0.5,
++            mask_blend: MaskBlend::Min,
++            passes: 1,
++            color_format: ColorFormat::Fp16,
++            blend_mode: BlendMode::Mix,
++            mix_amount: 0.6,
++            depth_mode: DepthMode::Engine,
++            mvec_mode: MvecMode::Engine,
++            mvec_scale_mul: [1.0, 1.0],
++            compare_split: 0.0,
++            hud_delta_gain: 64.0,
++            control_mask_rgb: None,
++        }
++    }
++}
++
++/// Fields whose change requires rebuilding the NGX feature handle.
++///
++/// In `nvngx_dlssnr.dll` `310.9.16`, the model latches its tuning parameters
++/// (`Style`, `Intensity`, `LocalToneStrength`, `LocalStructureStrength`,
++/// `SkinStructureStrength`, `UseAutoMask`) at `CreateFeature(18)` time; values
++/// written only at `EvaluateFeature` are ignored by the `310.9.16` runtime.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) struct BuildKey {
++    pub preset: Preset,
++    pub style: Style,
++    pub intensity_q: u16,
++    pub local_tone_q: u16,
++    pub local_structure_q: u16,
++    pub auto_mask: bool,
++    pub skin_structure_q: i16,
++    pub passes: u32,
++    pub color_format: ColorFormat,
++}
++
++fn quantize_u16(v: f32) -> u16 {
++    (v.clamp(0.0, 2.0) * 1000.0).round() as u16
++}
++
++fn quantize_skin(v: f32) -> i16 {
++    if v < 0.0 {
++        -1
++    } else {
++        (v.clamp(0.0, 2.0) * 1000.0).round() as i16
++    }
++}
++
++impl Config {
++    pub(crate) fn build_key(&self) -> BuildKey {
++        BuildKey {
++            preset: self.preset,
++            style: self.style,
++            intensity_q: quantize_u16(self.intensity),
++            local_tone_q: quantize_u16(self.local_tone),
++            local_structure_q: quantize_u16(self.local_structure),
++            auto_mask: self.auto_mask,
++            skin_structure_q: quantize_skin(self.skin_structure),
++            passes: self.passes.clamp(1, 2),
++            color_format: self.color_format,
++        }
++    }
++
++    /// True if any evaluate-time NGX input changed (meaning we should pulse
++    /// `DLSSNR.Reset = 1` for one frame).
++    pub(crate) fn eval_changed(&self, other: &Self) -> bool {
++        self.style != other.style
++            || (self.intensity - other.intensity).abs() > 1e-4
++            || (self.local_tone - other.local_tone).abs() > 1e-4
++            || (self.local_structure - other.local_structure).abs() > 1e-4
++            || self.auto_mask != other.auto_mask
++            || (self.skin_structure - other.skin_structure).abs() > 1e-4
++            || self.mask_blend != other.mask_blend
++            || self.depth_mode != other.depth_mode
++            || self.mvec_mode != other.mvec_mode
++            || (self.mvec_scale_mul[0] - other.mvec_scale_mul[0]).abs() > 1e-4
++            || (self.mvec_scale_mul[1] - other.mvec_scale_mul[1]).abs() > 1e-4
++            || self.control_mask_rgb != other.control_mask_rgb
++    }
++
++    pub(crate) fn apply_env(&mut self) {
++        self.apply_env_with(|k| std::env::var(k).ok());
++    }
++
++    pub(crate) fn apply_env_with(&mut self, get: impl Fn(&str) -> Option<String>) {
++        if let Some(v) = get("LARP_DLSS_NR").and_then(|s| parse_bool(&s)) {
++            self.enabled = v;
++        }
++        if let Some(v) = get("LARP_DLSS_NR_PATH")
++            .map(|s| s.trim().to_owned())
++            .filter(|s| !s.is_empty())
++        {
++            self.dll_path = Some(PathBuf::from(v));
++        }
++    }
++
++    /// Parses a `dlss5.ini` body into `self`, returning one-shot flags
++    /// `(force_rebuild, force_reset)`.
++    pub(crate) fn apply_ini_text(&mut self, text: &str) -> (bool, bool) {
++        let mut force_rebuild = false;
++        let mut force_reset = false;
++        for raw in text.lines() {
++            let line = raw
++                .split('#')
++                .next()
++                .unwrap_or("")
++                .split(';')
++                .next()
++                .unwrap_or("")
++                .trim();
++            if line.is_empty() || (line.starts_with('[') && line.ends_with(']')) {
++                continue;
++            }
++            let Some((k, v)) = line.split_once('=') else {
++                continue;
++            };
++            let key = k.trim().to_ascii_lowercase();
++            let val = v.trim();
++            if val.is_empty()
++                || val.eq_ignore_ascii_case("default")
++                    && matches!(key.as_str(), "dll_path" | "control_mask_rgb")
++            {
++                continue;
++            }
++            match key.as_str() {
++                "enabled" => {
++                    if let Some(b) = parse_bool(val) {
++                        self.enabled = b;
++                    }
++                }
++                "backend" => {
++                    if let Some(b) = Backend::parse(val) {
++                        self.backend = b;
++                    }
++                }
++                "dll_path" => {
++                    let trimmed = val.trim_matches('"');
++                    if !trimmed.is_empty() {
++                        self.dll_path = Some(PathBuf::from(trimmed));
++                    }
++                }
++                "allow_unverified" => {
++                    if let Some(b) = parse_bool(val) {
++                        self.allow_unverified = b;
++                    }
++                }
++                "preset" => {
++                    if let Some(p) = Preset::parse(val) {
++                        self.preset = p;
++                    }
++                }
++                "style" => {
++                    if let Some(s) = Style::parse(val) {
++                        self.style = s;
++                    }
++                }
++                "intensity" => {
++                    if let Some(f) = parse_strength(val) {
++                        self.intensity = f;
++                    }
++                }
++                "local_tone" => {
++                    if let Some(f) = parse_strength(val) {
++                        self.local_tone = f;
++                    }
++                }
++                "local_structure" => {
++                    if let Some(f) = parse_strength(val) {
++                        self.local_structure = f;
++                    }
++                }
++                "auto_mask" => {
++                    if let Some(b) = parse_bool(val) {
++                        self.auto_mask = b;
++                    }
++                }
++                "skin_structure" => {
++                    if let Some(f) = parse_skin(val) {
++                        self.skin_structure = f;
++                    }
++                }
++                "mask_blend" => {
++                    if let Some(m) = MaskBlend::parse(val) {
++                        self.mask_blend = m;
++                    }
++                }
++                "passes" => {
++                    if let Ok(n) = val.parse::<u32>() {
++                        self.passes = n.clamp(1, 2);
++                    }
++                }
++                "color_format" => {
++                    if let Some(f) = ColorFormat::parse(val) {
++                        self.color_format = f;
++                    }
++                }
++                "blend_mode" => {
++                    if let Some(m) = BlendMode::parse(val) {
++                        self.blend_mode = m;
++                    }
++                }
++                "mix_amount" => {
++                    if let Some(f) = parse_unit(val) {
++                        self.mix_amount = f;
++                    }
++                }
++                "depth_mode" => {
++                    if let Some(m) = DepthMode::parse(val) {
++                        self.depth_mode = m;
++                    }
++                }
++                "mvec_mode" => {
++                    if let Some(m) = MvecMode::parse(val) {
++                        self.mvec_mode = m;
++                    }
++                }
++                "mvec_scale_x" => {
++                    if let Some(f) = parse_finite(val) {
++                        self.mvec_scale_mul[0] = f.clamp(-16.0, 16.0);
++                    }
++                }
++                "mvec_scale_y" => {
++                    if let Some(f) = parse_finite(val) {
++                        self.mvec_scale_mul[1] = f.clamp(-16.0, 16.0);
++                    }
++                }
++                "compare_split" => {
++                    if let Some(f) = parse_unit(val) {
++                        self.compare_split = f;
++                    }
++                }
++                "hud_delta_gain" => {
++                    if let Some(f) = parse_finite(val) {
++                        self.hud_delta_gain = f.clamp(1.0, 256.0);
++                    }
++                }
++                "control_mask_rgb" => {
++                    if matches!(val.to_ascii_lowercase().as_str(), "off" | "none" | "0") {
++                        self.control_mask_rgb = None;
++                    } else if let Some(rgb) = parse_rgb(val) {
++                        self.control_mask_rgb = Some(rgb);
++                    }
++                }
++                "force_rebuild" => {
++                    if parse_bool(val) == Some(true) {
++                        force_rebuild = true;
++                    }
++                }
++                "force_reset" => {
++                    if parse_bool(val) == Some(true) {
++                        force_reset = true;
++                    }
++                }
++                _ => {}
++            }
++        }
++        (force_rebuild, force_reset)
++    }
++}
++
++pub(crate) fn parse_bool(s: &str) -> Option<bool> {
++    match s.trim().to_ascii_lowercase().as_str() {
++        "1" | "on" | "true" | "yes" => Some(true),
++        "0" | "off" | "false" | "no" => Some(false),
++        _ => None,
++    }
++}
++
++fn parse_finite(s: &str) -> Option<f32> {
++    let f = s.trim().parse::<f32>().ok()?;
++    f.is_finite().then_some(f)
++}
++
++fn parse_unit(s: &str) -> Option<f32> {
++    let trimmed = s.trim();
++    if let Some(pct) = trimmed.strip_suffix('%') {
++        return parse_finite(pct).map(|v| (v / 100.0).clamp(0.0, 1.0));
++    }
++    parse_finite(trimmed).map(|v| v.clamp(0.0, 1.0))
++}
++
++fn parse_strength(s: &str) -> Option<f32> {
++    let trimmed = s.trim();
++    if let Some(pct) = trimmed.strip_suffix('%') {
++        return parse_finite(pct).map(|v| (v / 100.0).clamp(0.0, 2.0));
++    }
++    parse_finite(trimmed).map(|v| v.clamp(0.0, 2.0))
++}
++
++fn parse_skin(s: &str) -> Option<f32> {
++    let trimmed = s.trim();
++    if trimmed.eq_ignore_ascii_case("follow") || trimmed.eq_ignore_ascii_case("auto") {
++        return Some(-1.0);
++    }
++    if let Some(pct) = trimmed.strip_suffix('%') {
++        let v = parse_finite(pct)? / 100.0;
++        return Some(if v < 0.0 { -1.0 } else { v.clamp(0.0, 2.0) });
++    }
++    let v = parse_finite(trimmed)?;
++    Some(if v < 0.0 { -1.0 } else { v.clamp(0.0, 2.0) })
++}
++
++fn parse_rgb(s: &str) -> Option<[f32; 3]> {
++    let parts: Vec<f32> = s.split(',').filter_map(parse_unit).collect();
++    if parts.len() == 3 {
++        Some([parts[0], parts[1], parts[2]])
++    } else {
++        None
++    }
++}
++
++/// Default template written to `dlss5.ini` on first enable if the file does
++/// not already exist, so every live-tunable variable is self-documented.
++pub(crate) const INI_TEMPLATE: &str = "\
++# DLSS 5 Neural Rendering (DLSS-NR) live configuration for VODKA
++# Edited values reload automatically within ~1 second while the game is running.
++# Lines starting with '#' are comments; leave commented to follow F10 / settings.ini.
++
++[dlss5]
++# enabled = off
++# backend = auto             # auto | direct (RTX 40/30/20 openNR) | ngx (RTX 50 official)
++# dll_path =                 # optional explicit path to nvngx_dlssnr.dll
++# allow_unverified = off     # allow non-golden SHA-256 nvngx_dlssnr.dll builds
++
++# Model & Quality (create-time; debounced 250ms rebuild)
++# preset = B                 # B (fast 310.9.16 lightweight) | A (main) | default
++# passes = 1                 # 1 | 2
++# color_format = fp16        # fp16 | rgba8
++
++# Appearance (model tuning rebuilds after a 250ms debounce)
++# style = natural            # default | natural | cinematic
++# intensity = 1.00           # 0.00..2.00
++# local_tone = 0.00          # 0.00..2.00
++# local_structure = 0.80     # 0.00..2.00
++# auto_mask = on             # on | off (built-in character/skin mask)
++# skin_structure = 0.50      # follow (-1) | 0.00..2.00
++# mask_blend = min           # min | none | mean | max
++# control_mask_rgb = off     # off | r,g,b (e.g. 1.0,1.0,1.0)
++
++# Composition & Guide Buffers (live testing switches)
++# blend_mode = mix           # direct | mix | ratio
++# mix_amount = 0.60          # 0.00..1.00 (used when blend_mode = mix or ratio)
++# depth_mode = engine        # engine | inverted | normal | off
++# mvec_mode = engine         # engine | invert | invert_x | invert_y | zero | off
++# mvec_scale_x = 1.0         # extra multiplier on engine MVecScaleX
++# mvec_scale_y = 1.0         # extra multiplier on engine MVecScaleY
++# hud_delta_gain = 64.0      # single-plane HUD re-composite sensitivity (1..256)
++# compare_split = 0.0        # 0.0..1.0 (left = original, right = DLSS 5; Ctrl+F11 toggles 0.5)
++
++# One-shot debug triggers (set to 1 and save to trigger once)
++# force_rebuild = 0
++# force_reset = 0
++";
++
++/// Live configuration state shared across UI, hotkeys, and render threads.
++pub(crate) struct Store {
++    config: Config,
++    ini_path: Option<PathBuf>,
++    ini_mtime: Option<SystemTime>,
++    last_poll: Option<Instant>,
++    template_written: bool,
++    pub(crate) eval_epoch: u64,
++    pub(crate) rebuild_epoch: u64,
++    pub(crate) applied_build: BuildKey,
++    pub(crate) pending_rebuild_at: Option<Instant>,
++    pub(crate) force_rebuild: bool,
++    pub(crate) force_reset: bool,
++}
++
++impl Store {
++    fn new() -> Self {
++        let mut config = Config::default();
++        config.apply_env();
++        let applied_build = config.build_key();
++        Self {
++            config,
++            ini_path: None,
++            ini_mtime: None,
++            last_poll: None,
++            template_written: false,
++            eval_epoch: 0,
++            rebuild_epoch: 0,
++            applied_build,
++            pending_rebuild_at: None,
++            force_rebuild: false,
++            force_reset: false,
++        }
++    }
++
++    pub(crate) fn snapshot(&self) -> Config {
++        self.config.clone()
++    }
++
++    /// Updates config via `mutate`, recording whether evaluate reset or
++    /// debounced feature rebuild is needed.
++    pub(crate) fn update(&mut self, now: Instant, mutate: impl FnOnce(&mut Config)) {
++        let before = self.config.clone();
++        mutate(&mut self.config);
++        self.record_diff(&before, now, false, false);
++    }
++
++    fn record_diff(
++        &mut self,
++        before: &Config,
++        now: Instant,
++        force_rebuild: bool,
++        force_reset: bool,
++    ) {
++        if self.config.eval_changed(before) || force_reset {
++            self.eval_epoch = self.eval_epoch.wrapping_add(1);
++            self.force_reset |= force_reset;
++        }
++        let next_key = self.config.build_key();
++        if next_key != self.applied_build || force_rebuild {
++            self.pending_rebuild_at = Some(now + REBUILD_DEBOUNCE);
++            if force_rebuild {
++                self.force_rebuild = true;
++            }
++        }
++        ENABLED_FAST.store(self.config.enabled, Ordering::Relaxed);
++    }
++
++    /// Called once per frame on the present path: polls `dlss5.ini` at most
++    /// once per second and advances debounced rebuilds when due.
++    pub(crate) fn poll(&mut self, now: Instant) {
++        let should_poll = self
++            .last_poll
++            .is_none_or(|t| now.duration_since(t) >= INI_POLL_INTERVAL);
++        if should_poll {
++            self.last_poll = Some(now);
++            self.reload_ini_if_changed(now);
++        }
++        if let Some(due) = self.pending_rebuild_at
++            && now >= due
++        {
++            self.pending_rebuild_at = None;
++            self.applied_build = self.config.build_key();
++            self.rebuild_epoch = self.rebuild_epoch.wrapping_add(1);
++        }
++    }
++
++    pub(crate) fn set_ini_path(&mut self, path: PathBuf) {
++        self.ini_path = Some(path);
++        self.ini_mtime = None;
++        self.last_poll = None;
++        self.reload_ini_if_changed(Instant::now());
++    }
++
++    pub(crate) fn ensure_template(&mut self) {
++        if self.template_written {
++            return;
++        }
++        let Some(path) = &self.ini_path else { return };
++        if !path.exists() {
++            if let Some(parent) = path.parent() {
++                let _ = std::fs::create_dir_all(parent);
++            }
++            if std::fs::write(path, INI_TEMPLATE).is_ok() {
++                tracing::info!(path = %path.display(), "dlssnr: wrote live config template dlss5.ini");
++                self.ini_mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
++            }
++        }
++        self.template_written = true;
++    }
++
++    fn reload_ini_if_changed(&mut self, now: Instant) {
++        let Some(path) = self.ini_path.clone() else {
++            return;
++        };
++        let Ok(meta) = std::fs::metadata(&path) else {
++            return;
++        };
++        let Ok(mtime) = meta.modified() else { return };
++        if self.ini_mtime == Some(mtime) {
++            return;
++        }
++        let Ok(text) = std::fs::read_to_string(&path) else {
++            return;
++        };
++        self.ini_mtime = Some(mtime);
++        let before = self.config.clone();
++        let (force_rebuild, force_reset) = self.config.apply_ini_text(&text);
++        self.record_diff(&before, now, force_rebuild, force_reset);
++        if self.config != before || force_rebuild || force_reset {
++            tracing::info!(
++                path = %path.display(),
++                enabled = self.config.enabled,
++                preset = self.config.preset.short_name(),
++                style = self.config.style.short_name(),
++                intensity = self.config.intensity,
++                split = self.config.compare_split,
++                force_rebuild,
++                force_reset,
++                "dlssnr: reloaded live configuration from dlss5.ini"
++            );
++        }
++    }
++}
++
++/// Fast lock-free check used on dispatch and present paths.
++static ENABLED_FAST: AtomicBool = AtomicBool::new(false);
++
++static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
++
++pub(crate) fn store() -> std::sync::MutexGuard<'static, Store> {
++    STORE
++        .get_or_init(|| {
++            let s = Store::new();
++            ENABLED_FAST.store(s.config.enabled, Ordering::Relaxed);
++            Mutex::new(s)
++        })
++        .lock()
++        .unwrap_or_else(|e| e.into_inner())
++}
++
++#[inline]
++pub(crate) fn enabled_fast() -> bool {
++    // Ensure env-driven default has been read at least once.
++    if STORE.get().is_none() {
++        drop(store());
++    }
++    ENABLED_FAST.load(Ordering::Relaxed)
++}
++
++/// The settings that differ between `before` and `after`, as
++/// `name old -> new` joined by `, `; empty when none does.
++pub(crate) fn changes(before: &Config, after: &Config) -> String {
++    let mut out: Vec<String> = Vec::new();
++    let mut f = |name: &str, a: String, b: String| {
++        if a != b {
++            out.push(format!("{name} {a} -> {b}"));
++        }
++    };
++    f(
++        "enabled",
++        before.enabled.to_string(),
++        after.enabled.to_string(),
++    );
++    f(
++        "preset",
++        before.preset.short_name().into(),
++        after.preset.short_name().into(),
++    );
++    f(
++        "style",
++        before.style.short_name().into(),
++        after.style.short_name().into(),
++    );
++    f(
++        "intensity",
++        format!("{:.2}", before.intensity),
++        format!("{:.2}", after.intensity),
++    );
++    f(
++        "local_tone",
++        format!("{:.2}", before.local_tone),
++        format!("{:.2}", after.local_tone),
++    );
++    f(
++        "local_structure",
++        format!("{:.2}", before.local_structure),
++        format!("{:.2}", after.local_structure),
++    );
++    f(
++        "auto_mask",
++        before.auto_mask.to_string(),
++        after.auto_mask.to_string(),
++    );
++    f(
++        "skin_structure",
++        format!("{:.2}", before.skin_structure),
++        format!("{:.2}", after.skin_structure),
++    );
++    f(
++        "mask_blend",
++        format!("{:?}", before.mask_blend),
++        format!("{:?}", after.mask_blend),
++    );
++    f(
++        "passes",
++        before.passes.to_string(),
++        after.passes.to_string(),
++    );
++    f(
++        "blend_mode",
++        format!("{:?}", before.blend_mode),
++        format!("{:?}", after.blend_mode),
++    );
++    f(
++        "mix_amount",
++        format!("{:.2}", before.mix_amount),
++        format!("{:.2}", after.mix_amount),
++    );
++    f(
++        "depth_mode",
++        format!("{:?}", before.depth_mode),
++        format!("{:?}", after.depth_mode),
++    );
++    f(
++        "mvec_mode",
++        format!("{:?}", before.mvec_mode),
++        format!("{:?}", after.mvec_mode),
++    );
++    f(
++        "compare_split",
++        format!("{:.2}", before.compare_split),
++        format!("{:.2}", after.compare_split),
++    );
++    out.join(", ")
++}
++
++pub(crate) fn default_ini_path(settings_path: &Path) -> PathBuf {
++    settings_path.with_file_name("dlss5.ini")
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_latched_change_asks_for_a_rebuild_and_a_blend_change_does_not() {
++        let mut store = Store::new();
++        let t0 = Instant::now();
++        store.update(t0, |c| c.local_tone = 0.2);
++        assert!(
++            store.pending_rebuild_at.is_some(),
++            "local tone latches at CreateFeature: rebuild"
++        );
++        store.poll(t0 + REBUILD_DEBOUNCE);
++        assert_eq!(
++            store.applied_build,
++            store.snapshot().build_key(),
++            "the rebuild takes the new value"
++        );
++        let epoch = store.rebuild_epoch;
++        store.update(t0, |c| c.mix_amount = 0.85);
++        assert!(
++            store.pending_rebuild_at.is_none(),
++            "mix is applied at evaluate, no rebuild"
++        );
++        assert_eq!(store.rebuild_epoch, epoch);
++        assert!((store.snapshot().mix_amount - 0.85).abs() < 1e-6);
++    }
++
++    #[test]
++    fn changes_names_each_setting_old_to_new() {
++        let a = Config::default();
++        let mut b = a.clone();
++        b.local_tone = 0.2;
++        b.mix_amount = 0.85;
++        assert_eq!(
++            changes(&a, &b),
++            "local_tone 0.00 -> 0.20, mix_amount 0.60 -> 0.85"
++        );
++        assert_eq!(changes(&a, &a), "");
++    }
++
++    #[test]
++    fn env_sets_only_switch_and_path_and_ini_covers_all_tuning_knobs() {
++        let mut cfg = Config::default();
++        assert!(!cfg.enabled);
++        assert_eq!(cfg.preset, Preset::B);
++        assert_eq!(cfg.style, Style::Natural);
++        assert!(cfg.local_tone.abs() < 1e-6);
++        assert_eq!(cfg.blend_mode, BlendMode::Mix);
++        assert!((cfg.mix_amount - 0.6).abs() < 1e-6);
++        assert!((cfg.local_structure - 0.8).abs() < 1e-6);
++
++        // Only the switch and the DLL path come from the environment; tuning
++        // names are ignored so dlss5.ini / F10 stay the one place to tune.
++        cfg.apply_env_with(|k| match k {
++            "LARP_DLSS_NR" => Some("1".into()),
++            "LARP_DLSS_NR_PATH" => Some(r"C:\nr\nvngx_dlssnr.dll".into()),
++            "LARP_DLSS_NR_PRESET" => Some("A".into()),
++            "LARP_DLSS_NR_STYLE" => Some("cinematic".into()),
++            "LARP_DLSS_NR_ALLOW_UNVERIFIED" => Some("1".into()),
++            _ => None,
++        });
++        assert!(cfg.enabled);
++        assert_eq!(cfg.dll_path, Some(PathBuf::from(r"C:\nr\nvngx_dlssnr.dll")));
++        assert_eq!(cfg.preset, Preset::B);
++        assert_eq!(cfg.style, Style::Natural);
++        assert!(!cfg.allow_unverified);
++
++        let (rebuild, reset) = cfg.apply_ini_text(
++            "
++            [dlss5]
++            # comment
++            enabled = on
++            preset = B
++            style = natural
++            intensity = 0.65
++            local_tone = 0.45
++            local_structure = 0.85
++            auto_mask = off
++            skin_structure = 0.4
++            mask_blend = max
++            blend_mode = ratio
++            mix_amount = 0.75
++            depth_mode = inverted
++            mvec_mode = invert_y
++            mvec_scale_x = -1.0
++            mvec_scale_y = 2.0
++            hud_delta_gain = 48
++            control_mask_rgb = 1.0, 0.5, 0.25
++            force_rebuild = 1
++            force_reset = true
++            ",
++        );
++        assert!(rebuild);
++        assert!(reset);
++        assert_eq!(cfg.preset, Preset::B);
++        assert_eq!(cfg.style, Style::Natural);
++        assert!((cfg.intensity - 0.65).abs() < 1e-6);
++        assert!((cfg.local_tone - 0.45).abs() < 1e-6);
++        assert!((cfg.local_structure - 0.85).abs() < 1e-6);
++        assert!(!cfg.auto_mask);
++        assert!((cfg.skin_structure - 0.4).abs() < 1e-6);
++        assert_eq!(cfg.mask_blend, MaskBlend::Max);
++        assert_eq!(cfg.blend_mode, BlendMode::Ratio);
++        assert!((cfg.mix_amount - 0.75).abs() < 1e-6);
++        assert_eq!(cfg.depth_mode, DepthMode::Inverted);
++        assert_eq!(cfg.mvec_mode, MvecMode::InvertY);
++        assert_eq!(cfg.mvec_scale_mul, [-1.0, 2.0]);
++        assert!((cfg.hud_delta_gain - 48.0).abs() < 1e-6);
++        assert_eq!(cfg.control_mask_rgb, Some([1.0, 0.5, 0.25]));
++    }
++
++    #[test]
++    fn preset_and_model_tuning_are_debounced_while_guide_change_resets_immediately() {
++        let mut s = Store::new();
++        let t0 = Instant::now();
++
++        // Guide-only change bumps eval_epoch immediately and does not schedule rebuild.
++        s.update(t0, |c| c.mvec_mode = MvecMode::Invert);
++        assert_eq!(s.eval_epoch, 1);
++        assert_eq!(s.rebuild_epoch, 0);
++        assert!(s.pending_rebuild_at.is_none());
++
++        // Rapid create-time/tuning changes reset the 250ms debounce window.
++        s.update(t0 + Duration::from_millis(10), |c| c.preset = Preset::A);
++        s.poll(t0 + Duration::from_millis(200));
++        assert_eq!(s.rebuild_epoch, 0);
++
++        s.update(t0 + Duration::from_millis(200), |c| {
++            c.passes = 2;
++            c.intensity = 1.25;
++        });
++        s.poll(t0 + Duration::from_millis(400));
++        assert_eq!(s.rebuild_epoch, 0);
++
++        // Once 250ms elapse without another edit, rebuild_epoch advances once.
++        s.poll(t0 + Duration::from_millis(460));
++        assert_eq!(s.rebuild_epoch, 1);
++        assert_eq!(s.applied_build.preset, Preset::A);
++        assert_eq!(s.applied_build.passes, 2);
++        assert_eq!(s.applied_build.intensity_q, 1250);
++    }
++}
+diff --git a/crates/larp-gpu/src/dlssnr/runtime.rs b/crates/larp-gpu/src/dlssnr/runtime.rs
+new file mode 100644
+index 0000000..62562df
+--- /dev/null
++++ b/crates/larp-gpu/src/dlssnr/runtime.rs
+@@ -0,0 +1,1063 @@
++//! Dual-backend NGX Feature 18 (`DLSS-NR`) runtime loader.
++//!
++//! - **Official NGX path (`Backend::Ngx`, tried first in `Backend::Auto`):**
++//!   Calls the driver's `_nvngx.dll` (`crate::dlss::ngx()`) directly with
++//!   Feature ID `18` (`NVSDK_NGX_Feature_Reserved18`) when `DLSSNR.Available == 1`
++//!   (RTX 50 / official signed runtime).
++//! - **Direct compatibility path (`Backend::Direct`, fallback in `Backend::Auto`):**
++//!   Loads a user-supplied `nvngx_dlssnr.dll` (e.g. `clshortfuse/openNR`
++//!   `compat-fp16-310.9.16` for RTX 40/30/20), verifies its SHA-256 against known
++//!   golden digests, patches **only** that loaded DLL's own `GetModuleFileNameW` /
++//!   `GetModuleFileNameA` IAT slots to a thread-scoped trampoline returning
++//!   `"nvngx.dll"` strictly for the host executable's module handle during NR calls, and
++//!   invokes its `NVSDK_NGX_D3D12_{Init_Ext,CreateFeature,EvaluateFeature,ReleaseFeature,Shutdown1}`
++//!   exports using parameter maps allocated by `crate::dlss::ngx()`.
++
++use std::cell::Cell;
++use std::ffi::c_void;
++use std::io::Read;
++use std::path::{Path, PathBuf};
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++use windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList;
++use windows::core::Interface;
++
++use crate::dlss::{Map, Params, succeeded};
++
++use super::config::{Backend, Config};
++
++/// `NVSDK_NGX_Feature_Reserved18` / `NVSDK_NGX_Feature_DLSSNR`.
++pub(crate) const NGX_FEATURE_DLSSNR: i32 = 18;
++const NGX_VERSION_API: u32 = 0x0000_0015;
++const DIRECT_APP_ID: u64 = 0x2448_0451;
++
++/// Pinned SHA-256 digests (uppercase hex) for known `nvngx_dlssnr.dll` builds.
++pub(crate) const SHA256_OFFICIAL_310_9_16: &str =
++    "2BC19BC09A7B89DD44F73E2AC0108FCC586E2154BDD0830F242F4F040E28789F";
++pub(crate) const SHA256_OPENNR_310_9_16: &str =
++    "CDFA6C1EC784867182164C7836F324F087B5C9F374D0C9FE46F54999FEABF3ED";
++pub(crate) const SHA256_OPENNR_310_8: &str =
++    "E67DEE209320CDAFE0E93E45675D7AA34323A53ACC57A72B2E40A181581C989A";
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) enum KnownBuild {
++    Official310_9_16,
++    OpenNr310_9_16,
++    OpenNr310_8,
++    Unknown,
++}
++
++impl KnownBuild {
++    pub(crate) fn classify(sha256_upper: &str) -> Self {
++        match sha256_upper {
++            SHA256_OFFICIAL_310_9_16 => Self::Official310_9_16,
++            SHA256_OPENNR_310_9_16 => Self::OpenNr310_9_16,
++            SHA256_OPENNR_310_8 => Self::OpenNr310_8,
++            _ => Self::Unknown,
++        }
++    }
++
++    pub(crate) const fn label(self) -> &'static str {
++        match self {
++            Self::Official310_9_16 => "NVIDIA official 310.9.16.0 (Blackwell/RTX 50)",
++            Self::OpenNr310_9_16 => "openNR compat-fp16-310.9.16 (Ada/Ampere/Turing)",
++            Self::OpenNr310_8 => "openNR compat-fp16-310.8 (legacy)",
++            Self::Unknown => "unverified/custom build",
++        }
++    }
++}
++
++/// Discovered `nvngx_dlssnr.dll` metadata from startup inspection (no DLL loaded yet).
++#[derive(Debug, Clone)]
++pub(crate) struct DiscoveredDll {
++    pub path: PathBuf,
++    pub sha256: String,
++    pub build: KnownBuild,
++}
++
++/// Searches standard locations for `nvngx_dlssnr.dll`.
++pub(crate) fn discover_dll(explicit: Option<&Path>, data_dir: Option<&Path>) -> Option<PathBuf> {
++    let mut candidates: Vec<PathBuf> = Vec::new();
++    if let Some(p) = explicit {
++        if p.is_dir() {
++            candidates.push(p.join("nvngx_dlssnr.dll"));
++        } else {
++            candidates.push(p.to_path_buf());
++        }
++    }
++    if let Ok(dlss_dir) = std::env::var("LARP_DLSS_PATH") {
++        let trimmed = dlss_dir.trim();
++        if !trimmed.is_empty() {
++            candidates.push(PathBuf::from(trimmed).join("nvngx_dlssnr.dll"));
++        }
++    }
++    if let Some(dir) = data_dir {
++        candidates.push(dir.join("runtime").join("nvngx_dlssnr.dll"));
++        candidates.push(dir.join("nvngx_dlssnr.dll"));
++    }
++    if let Ok(exe) = std::env::current_exe()
++        && let Some(exe_dir) = exe.parent()
++    {
++        candidates.push(exe_dir.join("nvngx_dlssnr.dll"));
++        candidates.push(
++            exe_dir
++                .join("runtime")
++                .join("nvidia-nr")
++                .join("nvngx_dlssnr.dll"),
++        );
++    }
++    candidates.into_iter().find(|p| p.is_file())
++}
++
++pub(crate) fn inspect_dll(path: &Path) -> Result<DiscoveredDll, String> {
++    let sha256 = sha256_file(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
++    let build = KnownBuild::classify(&sha256);
++    Ok(DiscoveredDll {
++        path: path.to_path_buf(),
++        sha256,
++        build,
++    })
++}
++
++/// Enforces the project-pinned SHA-256 allowlist before any `LoadLibraryExW`
++/// call. Unknown/custom builds are refused unless the user explicitly opts in
++/// via `allow_unverified = on` in `dlss5.ini`.
++pub(crate) fn verify_dll_trust(info: &DiscoveredDll, allow_unverified: bool) -> Result<(), String> {
++    if info.build == KnownBuild::Unknown && !allow_unverified {
++        return Err(format!(
++            "refusing unverified nvngx_dlssnr.dll (SHA-256 {} not in project-pinned allowlist; set allow_unverified=on in dlss5.ini to override)",
++            info.sha256
++        ));
++    }
++    Ok(())
++}
++
++/// Checks whether the driver's `_nvngx.dll` already reports `DLSSNR.Available == 1`.
++pub(crate) fn probe_official_ngx() -> Result<bool, String> {
++    let Some(ngx) = crate::dlss::ngx() else {
++        return Err("NGX core not initialized".to_owned());
++    };
++    let _held = crate::dlss::lock();
++    let mut caps = std::ptr::null_mut();
++    // SAFETY: NGX core export writes the capability parameter map pointer.
++    let result = unsafe { (ngx.capability)(&mut caps) };
++    if !succeeded(result) || caps.is_null() {
++        return Err(format!("GetCapabilityParameters failed ({result:#x})"));
++    }
++    let map = Map {
++        params: caps,
++        layout: ngx.layout,
++    };
++    let available = map.get_i32(c"DLSSNR.Available");
++    let needs_driver = map.get_i32(c"DLSSNR.NeedsUpdatedDriver");
++    // SAFETY: capability map returned by `ngx.capability`.
++    unsafe { (ngx.destroy)(caps) };
++    if needs_driver.is_some_and(|v| v != 0) {
++        return Ok(false);
++    }
++    Ok(available == Some(1))
++}
++
++// ---------- Scoped caller-path IAT adapter for direct-loaded nvngx_dlssnr.dll ----------
++
++type GetModuleFileNameWFn = unsafe extern "system" fn(*mut c_void, *mut u16, u32) -> u32;
++type GetModuleFileNameAFn = unsafe extern "system" fn(*mut c_void, *mut u8, u32) -> u32;
++
++thread_local! {
++    static CALLER_ALIAS: Cell<usize> = const { Cell::new(0) };
++}
++
++static ORIG_GET_MODULE_FILE_NAME_W: AtomicUsize = AtomicUsize::new(0);
++static ORIG_GET_MODULE_FILE_NAME_A: AtomicUsize = AtomicUsize::new(0);
++
++fn own_module_handle() -> usize {
++    static OWN: OnceLock<usize> = OnceLock::new();
++    *OWN.get_or_init(|| {
++        use windows_sys::Win32::System::LibraryLoader::{
++            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++            GetModuleHandleExW,
++        };
++        let mut h = std::ptr::null_mut();
++        // SAFETY: valid address within this module; unchanged refcount.
++        let ok = unsafe {
++            GetModuleHandleExW(
++                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
++                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                caller_path_w as *const u16,
++                &mut h,
++            )
++        };
++        if ok != 0 { h as usize } else { 0 }
++    })
++}
++
++struct CallerScope {
++    prev: usize,
++}
++
++impl CallerScope {
++    fn enter() -> Self {
++        let own = own_module_handle();
++        let prev = CALLER_ALIAS.with(|c| {
++            let p = c.get();
++            c.set(own);
++            p
++        });
++        Self { prev }
++    }
++}
++
++impl Drop for CallerScope {
++    fn drop(&mut self) {
++        CALLER_ALIAS.with(|c| c.set(self.prev));
++    }
++}
++
++unsafe extern "system" fn caller_path_w(
++    queried: *mut c_void,
++    path: *mut u16,
++    capacity: u32,
++) -> u32 {
++    let alias = CALLER_ALIAS.with(Cell::get);
++    if alias != 0 && queried as usize == alias {
++        const ALIAS: [u16; 10] = [
++            b'n' as u16,
++            b'v' as u16,
++            b'n' as u16,
++            b'g' as u16,
++            b'x' as u16,
++            b'.' as u16,
++            b'd' as u16,
++            b'l' as u16,
++            b'l' as u16,
++            0,
++        ];
++        if capacity == 0 || path.is_null() {
++            // SAFETY: thread-local last error.
++            unsafe { windows_sys::Win32::Foundation::SetLastError(122) }; // ERROR_INSUFFICIENT_BUFFER
++            return 0;
++        }
++        let max_chars = (capacity as usize - 1).min(ALIAS.len() - 1);
++        // SAFETY: caller supplied writable buffer of `capacity` u16 elements.
++        unsafe {
++            std::ptr::copy_nonoverlapping(ALIAS.as_ptr(), path, max_chars);
++            *path.add(max_chars) = 0;
++        }
++        if (capacity as usize) < ALIAS.len() {
++            // SAFETY: thread-local last error.
++            unsafe { windows_sys::Win32::Foundation::SetLastError(122) };
++            return capacity;
++        }
++        return max_chars as u32;
++    }
++    let orig = ORIG_GET_MODULE_FILE_NAME_W.load(Ordering::Acquire);
++    if orig != 0 {
++        // SAFETY: original Windows API pointer captured from the DLL's IAT.
++        let f: GetModuleFileNameWFn = unsafe { std::mem::transmute(orig) };
++        return unsafe { f(queried, path, capacity) };
++    }
++    // SAFETY: fallback to kernel32 directly.
++    unsafe {
++        windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW(queried, path, capacity)
++    }
++}
++
++unsafe extern "system" fn caller_path_a(queried: *mut c_void, path: *mut u8, capacity: u32) -> u32 {
++    let alias = CALLER_ALIAS.with(Cell::get);
++    if alias != 0 && queried as usize == alias {
++        const ALIAS: &[u8] = b"nvngx.dll\0";
++        if capacity == 0 || path.is_null() {
++            // SAFETY: thread-local last error.
++            unsafe { windows_sys::Win32::Foundation::SetLastError(122) };
++            return 0;
++        }
++        let max_chars = (capacity as usize - 1).min(ALIAS.len() - 1);
++        // SAFETY: caller supplied writable buffer of `capacity` bytes.
++        unsafe {
++            std::ptr::copy_nonoverlapping(ALIAS.as_ptr(), path, max_chars);
++            *path.add(max_chars) = 0;
++        }
++        if (capacity as usize) < ALIAS.len() {
++            // SAFETY: thread-local last error.
++            unsafe { windows_sys::Win32::Foundation::SetLastError(122) };
++            return capacity;
++        }
++        return max_chars as u32;
++    }
++    let orig = ORIG_GET_MODULE_FILE_NAME_A.load(Ordering::Acquire);
++    if orig != 0 {
++        // SAFETY: original Windows API pointer captured from the DLL's IAT.
++        let f: GetModuleFileNameAFn = unsafe { std::mem::transmute(orig) };
++        return unsafe { f(queried, path, capacity) };
++    }
++    // SAFETY: fallback to kernel32 directly.
++    unsafe {
++        windows_sys::Win32::System::LibraryLoader::GetModuleFileNameA(queried, path, capacity)
++    }
++}
++
++/// Location of a `GetModuleFileNameW` or `GetModuleFileNameA` IAT slot in a PE32+ image.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) struct IatSlot {
++    pub rva: usize,
++    pub wide: bool,
++}
++
++/// Bounds-checked PE32+ Import Table parser that finds all IAT slots importing
++/// `GetModuleFileNameW` or `GetModuleFileNameA`.
++pub(crate) fn find_caller_path_iat_slots(image: &[u8]) -> Result<Vec<IatSlot>, String> {
++    let u16_at = |off: usize| -> Option<u16> {
++        let b: [u8; 2] = image.get(off..off + 2)?.try_into().ok()?;
++        Some(u16::from_le_bytes(b))
++    };
++    let u32_at = |off: usize| -> Option<u32> {
++        let b: [u8; 4] = image.get(off..off + 4)?.try_into().ok()?;
++        Some(u32::from_le_bytes(b))
++    };
++    let u64_at = |off: usize| -> Option<u64> {
++        let b: [u8; 8] = image.get(off..off + 8)?.try_into().ok()?;
++        Some(u64::from_le_bytes(b))
++    };
++
++    if u16_at(0) != Some(0x5A4D) {
++        return Err("invalid DOS signature".to_owned());
++    }
++    let pe_off = u32_at(0x3C).ok_or("missing e_lfanew")? as usize;
++    if u32_at(pe_off) != Some(0x0000_4550) {
++        return Err("invalid PE signature".to_owned());
++    }
++    let opt_off = pe_off + 24;
++    if u16_at(opt_off) != Some(0x020B) {
++        return Err("not a PE32+ (x64) image".to_owned());
++    }
++    let num_dirs = u32_at(opt_off + 108).ok_or("missing NumberOfRvaAndSizes")?;
++    if num_dirs < 2 {
++        return Err("PE image has no import directory".to_owned());
++    }
++    // DataDirectory[1] = IMAGE_DIRECTORY_ENTRY_IMPORT (at opt_off + 112 + 8).
++    let import_rva = u32_at(opt_off + 120).ok_or("missing import RVA")? as usize;
++    let import_size = u32_at(opt_off + 124).ok_or("missing import size")? as usize;
++    if import_rva == 0 || import_size == 0 {
++        return Ok(Vec::new());
++    }
++
++    let mut slots = Vec::new();
++    let mut desc = import_rva;
++    while desc + 20 <= image.len() {
++        let orig_first_thunk = u32_at(desc).unwrap_or(0) as usize;
++        let name_rva = u32_at(desc + 12).unwrap_or(0) as usize;
++        let first_thunk = u32_at(desc + 16).unwrap_or(0) as usize;
++        if orig_first_thunk == 0 && name_rva == 0 && first_thunk == 0 {
++            break;
++        }
++        let lookup_base = if orig_first_thunk != 0 {
++            orig_first_thunk
++        } else {
++            first_thunk
++        };
++        if lookup_base != 0 && first_thunk != 0 {
++            let mut idx = 0usize;
++            while let Some(entry) = u64_at(lookup_base + idx * 8) {
++                if entry == 0 {
++                    break;
++                }
++                // Skip imports by ordinal (bit 63 set on PE32+).
++                if entry & (1u64 << 63) == 0 {
++                    let hint_name_rva = (entry & 0x7FFF_FFFF) as usize;
++                    if let Some(name_slice) = image.get(hint_name_rva + 2..)
++                        && let Some(nul) = name_slice.iter().position(|&b| b == 0)
++                    {
++                        let name = &name_slice[..nul];
++                        let iat_rva = first_thunk + idx * 8;
++                        if iat_rva + 8 <= image.len() {
++                            if name == b"GetModuleFileNameW" {
++                                slots.push(IatSlot {
++                                    rva: iat_rva,
++                                    wide: true,
++                                });
++                            } else if name == b"GetModuleFileNameA" {
++                                slots.push(IatSlot {
++                                    rva: iat_rva,
++                                    wide: false,
++                                });
++                            }
++                        }
++                    }
++                }
++                idx += 1;
++            }
++        }
++        desc += 20;
++    }
++    Ok(slots)
++}
++
++unsafe fn patch_iat_slot(
++    slot_ptr: *mut usize,
++    expected: usize,
++    replacement: usize,
++) -> Result<(), String> {
++    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
++    // SAFETY: `slot_ptr` points into the loaded module's IAT.
++    let current = unsafe { slot_ptr.read() };
++    if current != expected {
++        return Err("IAT slot changed concurrently".to_owned());
++    }
++    let mut old_prot = 0u32;
++    // SAFETY: changing page protection on one pointer-sized IAT slot.
++    if unsafe {
++        VirtualProtect(
++            slot_ptr.cast(),
++            size_of::<usize>(),
++            PAGE_READWRITE,
++            &mut old_prot,
++        )
++    } == 0
++    {
++        return Err("VirtualProtect(PAGE_READWRITE) failed on IAT slot".to_owned());
++    }
++    // SAFETY: slot is now writable and aligned.
++    unsafe { slot_ptr.write(replacement) };
++    let mut ignored = 0u32;
++    // SAFETY: restore original protection.
++    unsafe { VirtualProtect(slot_ptr.cast(), size_of::<usize>(), old_prot, &mut ignored) };
++    Ok(())
++}
++
++// ---------- Direct-loaded nvngx_dlssnr.dll function pointers ----------
++
++type DirectInitExt = unsafe extern "C" fn(u64, *const u16, *mut c_void, u32, *mut Params) -> u32;
++type DirectCreate = unsafe extern "C" fn(*mut c_void, i32, *mut Params, *mut *mut c_void) -> u32;
++type DirectEvaluate =
++    unsafe extern "C" fn(*mut c_void, *const c_void, *mut Params, *const c_void) -> u32;
++type DirectRelease = unsafe extern "C" fn(*mut c_void) -> u32;
++type DirectShutdown1 = unsafe extern "C" fn(*mut c_void) -> u32;
++
++pub(crate) struct DirectModule {
++    #[allow(dead_code)]
++    handle: usize,
++    create: DirectCreate,
++    evaluate: DirectEvaluate,
++    release: DirectRelease,
++    #[allow(dead_code)]
++    shutdown: DirectShutdown1,
++    #[allow(dead_code)]
++    caps: usize,
++    build: KnownBuild,
++    path: PathBuf,
++}
++
++// SAFETY: module handle and function pointers are process-wide; calls serialize under `crate::dlss::lock()`.
++unsafe impl Send for DirectModule {}
++unsafe impl Sync for DirectModule {}
++
++/// Active DLSS-NR backend (either official driver NGX or direct `openNR` compat DLL).
++pub(crate) enum Runtime {
++    OfficialNgx,
++    Direct(DirectModule),
++}
++
++impl Runtime {
++    /// Initializes the selected backend on `host.device`.
++    pub(crate) fn open(
++        config: &Config,
++        discovered: Option<&DiscoveredDll>,
++    ) -> Result<Self, String> {
++        match config.backend {
++            Backend::Ngx => {
++                if probe_official_ngx()? {
++                    Ok(Self::OfficialNgx)
++                } else {
++                    Err("official NGX reports DLSSNR.Available != 1 (use backend=direct/auto on RTX 40/30/20)".to_owned())
++                }
++            }
++            Backend::Direct => Self::open_direct(config, discovered),
++            Backend::Auto => {
++                if probe_official_ngx().unwrap_or(false) {
++                    tracing::info!("dlssnr: using official driver NGX backend (Feature 18)");
++                    return Ok(Self::OfficialNgx);
++                }
++                Self::open_direct(config, discovered)
++            }
++        }
++    }
++
++    fn open_direct(config: &Config, discovered: Option<&DiscoveredDll>) -> Result<Self, String> {
++        let Some(ngx) = crate::dlss::ngx() else {
++            return Err(
++                "NGX core not ready (DLSS must be available to allocate NGX parameter maps)"
++                    .to_owned(),
++            );
++        };
++        let Some(host) = crate::host::host() else {
++            return Err("no host D3D12 device".to_owned());
++        };
++        let discovered = discovered.ok_or_else(|| {
++            "nvngx_dlssnr.dll not found (place verified openNR 310.9.16 DLL in LarpData\\runtime\\nvngx_dlssnr.dll or set LARP_DLSS_NR_PATH)"
++                .to_owned()
++        })?;
++        // Re-hash the file right before loading so the project-pinned SHA-256
++        // check matches the bytes passed to `LoadLibraryExW`.
++        let info = inspect_dll(&discovered.path)?;
++        verify_dll_trust(&info, config.allow_unverified)?;
++        if info.build == KnownBuild::Official310_9_16 {
++            tracing::warn!(
++                path = %info.path.display(),
++                "dlssnr: loading unmodified official 310.9.16.0 DLL directly; RTX 40/30/20 GPUs require the openNR compat-fp16-310.9.16 build"
++            );
++        }
++
++        let wide_path: Vec<u16> = info
++            .path
++            .to_string_lossy()
++            .encode_utf16()
++            .chain(Some(0))
++            .collect();
++        // SAFETY: null-terminated UTF-16 path; LOAD_WITH_ALTERED_SEARCH_PATH = 0x8.
++        let module = unsafe {
++            windows_sys::Win32::System::LibraryLoader::LoadLibraryExW(
++                wide_path.as_ptr(),
++                std::ptr::null_mut(),
++                0x0000_0008,
++            )
++        };
++        if module.is_null() {
++            // SAFETY: thread-local Win32 error code.
++            let err = unsafe { windows_sys::Win32::Foundation::GetLastError() };
++            return Err(format!(
++                "LoadLibraryExW({}) failed (Win32 error {err})",
++                info.path.display()
++            ));
++        }
++
++        let load_export = |name: &std::ffi::CStr| -> Result<usize, String> {
++            // SAFETY: loaded module and terminated ASCII symbol name.
++            match unsafe {
++                windows_sys::Win32::System::LibraryLoader::GetProcAddress(
++                    module,
++                    name.as_ptr().cast(),
++                )
++            } {
++                Some(f) => Ok(f as usize),
++                None => Err(format!(
++                    "{} missing export {}",
++                    info.path.display(),
++                    name.to_string_lossy()
++                )),
++            }
++        };
++
++        let init_ptr = load_export(c"NVSDK_NGX_D3D12_Init_Ext")?;
++        let create_ptr = load_export(c"NVSDK_NGX_D3D12_CreateFeature")?;
++        let eval_ptr = load_export(c"NVSDK_NGX_D3D12_EvaluateFeature")?;
++        let release_ptr = load_export(c"NVSDK_NGX_D3D12_ReleaseFeature")?;
++        let shutdown_ptr = load_export(c"NVSDK_NGX_D3D12_Shutdown1")?;
++
++        // Inspect loaded image and patch only its own GetModuleFileNameW/A IAT slots.
++        let mut mod_info = windows_sys::Win32::System::ProcessStatus::MODULEINFO {
++            lpBaseOfDll: std::ptr::null_mut(),
++            SizeOfImage: 0,
++            EntryPoint: std::ptr::null_mut(),
++        };
++        // SAFETY: current process handle + valid loaded module.
++        let got_info = unsafe {
++            windows_sys::Win32::System::ProcessStatus::GetModuleInformation(
++                windows_sys::Win32::System::Threading::GetCurrentProcess(),
++                module,
++                &mut mod_info,
++                size_of::<windows_sys::Win32::System::ProcessStatus::MODULEINFO>() as u32,
++            )
++        };
++        if got_info == 0 || mod_info.lpBaseOfDll.is_null() || mod_info.SizeOfImage == 0 {
++            return Err("GetModuleInformation failed on nvngx_dlssnr.dll".to_owned());
++        }
++        // SAFETY: loaded PE image mapped for `SizeOfImage` bytes at `lpBaseOfDll`.
++        let image = unsafe {
++            std::slice::from_raw_parts(
++                mod_info.lpBaseOfDll as *const u8,
++                mod_info.SizeOfImage as usize,
++            )
++        };
++        let slots = find_caller_path_iat_slots(image)?;
++        for slot in &slots {
++            // SAFETY: `slot.rva` was bounds-checked against `SizeOfImage`.
++            let slot_ptr = unsafe {
++                (mod_info.lpBaseOfDll as *mut u8)
++                    .add(slot.rva)
++                    .cast::<usize>()
++            };
++            let orig = unsafe { slot_ptr.read() };
++            let replacement = if slot.wide {
++                let _ = ORIG_GET_MODULE_FILE_NAME_W.compare_exchange(
++                    0,
++                    orig,
++                    Ordering::AcqRel,
++                    Ordering::Acquire,
++                );
++                caller_path_w as *const () as usize
++            } else {
++                let _ = ORIG_GET_MODULE_FILE_NAME_A.compare_exchange(
++                    0,
++                    orig,
++                    Ordering::AcqRel,
++                    Ordering::Acquire,
++                );
++                caller_path_a as *const () as usize
++            };
++            if orig != replacement {
++                // SAFETY: verified IAT slot inside `nvngx_dlssnr.dll`.
++                unsafe { patch_iat_slot(slot_ptr, orig, replacement)? };
++            }
++        }
++        tracing::info!(
++            path = %info.path.display(),
++            build = info.build.label(),
++            sha256 = %info.sha256,
++            patched_iat_slots = slots.len(),
++            "dlssnr: loaded direct compatibility runtime"
++        );
++
++        // SAFETY: verified export signatures of `nvngx_dlssnr.dll`.
++        let (init, create, evaluate, release, shutdown): (
++            DirectInitExt,
++            DirectCreate,
++            DirectEvaluate,
++            DirectRelease,
++            DirectShutdown1,
++        ) = unsafe {
++            (
++                std::mem::transmute::<usize, DirectInitExt>(init_ptr),
++                std::mem::transmute::<usize, DirectCreate>(create_ptr),
++                std::mem::transmute::<usize, DirectEvaluate>(eval_ptr),
++                std::mem::transmute::<usize, DirectRelease>(release_ptr),
++                std::mem::transmute::<usize, DirectShutdown1>(shutdown_ptr),
++            )
++        };
++
++        // Allocate driver capability parameter map from `_nvngx.dll` for `Init_Ext`.
++        let _held = crate::dlss::lock();
++        let mut caps = std::ptr::null_mut();
++        // SAFETY: NGX core export writes the parameter map pointer.
++        let cap_res = unsafe { (ngx.capability)(&mut caps) };
++        if !succeeded(cap_res) || caps.is_null() {
++            return Err(format!("NGX GetCapabilityParameters failed ({cap_res:#x})"));
++        }
++        let data_dir: Vec<u16> = std::env::temp_dir()
++            .to_string_lossy()
++            .encode_utf16()
++            .chain(Some(0))
++            .collect();
++        let init_res = {
++            let _scope = CallerScope::enter();
++            // SAFETY: live device, writable temp path, capability map, and scoped caller alias.
++            unsafe {
++                init(
++                    DIRECT_APP_ID,
++                    data_dir.as_ptr(),
++                    host.device.as_raw(),
++                    NGX_VERSION_API,
++                    caps,
++                )
++            }
++        };
++        if !succeeded(init_res) {
++            // SAFETY: map allocated by `ngx.capability`.
++            unsafe { (ngx.destroy)(caps) };
++            return Err(format!(
++                "nvngx_dlssnr NVSDK_NGX_D3D12_Init_Ext failed ({init_res:#x})"
++            ));
++        }
++        tracing::info!(
++            result = format_args!("{init_res:#x}"),
++            "dlssnr: direct Init_Ext succeeded"
++        );
++        Ok(Self::Direct(DirectModule {
++            handle: module as usize,
++            create,
++            evaluate,
++            release,
++            shutdown,
++            caps: caps as usize,
++            build: info.build,
++            path: info.path.clone(),
++        }))
++    }
++
++    pub(crate) fn summary(&self) -> String {
++        match self {
++            Self::OfficialNgx => "official NGX (Feature 18)".to_owned(),
++            Self::Direct(m) => format!("direct compat ({}, {})", m.build.label(), m.path.display()),
++        }
++    }
++
++    /// Allocates a dedicated NGX parameter map pre-populated with driver
++    /// capabilities (`GetCapabilityParameters`), falling back to empty
++    /// `AllocateParameters` only if capability allocation fails.
++    pub(crate) fn allocate_params(&self) -> Result<Map, String> {
++        let Some(ngx) = crate::dlss::ngx() else {
++            return Err("NGX core unavailable".to_owned());
++        };
++        let mut params = std::ptr::null_mut();
++        // SAFETY: NGX core export called under `crate::dlss::lock()`.
++        let cap_res = unsafe { (ngx.capability)(&mut params) };
++        if succeeded(cap_res) && !params.is_null() {
++            return Ok(Map {
++                params,
++                layout: ngx.layout,
++            });
++        }
++        // SAFETY: fallback to empty parameter map.
++        let result = unsafe { (ngx.allocate)(&mut params) };
++        if !succeeded(result) || params.is_null() {
++            return Err(format!(
++                "GetCapabilityParameters ({cap_res:#x}) / AllocateParameters ({result:#x}) failed"
++            ));
++        }
++        Ok(Map {
++            params,
++            layout: ngx.layout,
++        })
++    }
++
++    pub(crate) fn destroy_params(&self, params: *mut Params) {
++        if let Some(ngx) = crate::dlss::ngx()
++            && !params.is_null()
++        {
++            // SAFETY: parameter map allocated by `allocate_params`.
++            unsafe { (ngx.destroy)(params) };
++        }
++    }
++
++    /// Creates NGX Feature 18 on `list`. Caller must hold `crate::dlss::lock()`.
++    pub(crate) fn create_feature(
++        &self,
++        list: &ID3D12GraphicsCommandList,
++        params: *mut Params,
++    ) -> Result<usize, u32> {
++        let mut handle = std::ptr::null_mut();
++        let result = match self {
++            Self::OfficialNgx => {
++                let Some(ngx) = crate::dlss::ngx() else {
++                    return Err(0xBAD0_0007);
++                };
++                // SAFETY: open command list, feature 18, live parameter map.
++                unsafe { (ngx.create)(list.as_raw(), NGX_FEATURE_DLSSNR, params, &mut handle) }
++            }
++            Self::Direct(m) => {
++                let _scope = CallerScope::enter();
++                // SAFETY: open command list, feature 18, live parameter map under caller scope.
++                unsafe { (m.create)(list.as_raw(), NGX_FEATURE_DLSSNR, params, &mut handle) }
++            }
++        };
++        if succeeded(result) && !handle.is_null() {
++            Ok(handle as usize)
++        } else {
++            Err(result)
++        }
++    }
++
++    /// Evaluates NGX Feature 18 on `list`. Caller must hold `crate::dlss::lock()`.
++    pub(crate) fn evaluate_feature(
++        &self,
++        list: &ID3D12GraphicsCommandList,
++        handle: usize,
++        params: *mut Params,
++    ) -> u32 {
++        match self {
++            Self::OfficialNgx => {
++                let Some(ngx) = crate::dlss::ngx() else {
++                    return 0xBAD0_0007;
++                };
++                // SAFETY: open command list, live feature handle and parameter map.
++                unsafe {
++                    (ngx.evaluate)(
++                        list.as_raw(),
++                        handle as *const c_void,
++                        params,
++                        std::ptr::null(),
++                    )
++                }
++            }
++            Self::Direct(m) => {
++                let _scope = CallerScope::enter();
++                // SAFETY: open command list, live feature handle and parameter map under caller scope.
++                unsafe {
++                    (m.evaluate)(
++                        list.as_raw(),
++                        handle as *const c_void,
++                        params,
++                        std::ptr::null(),
++                    )
++                }
++            }
++        }
++    }
++
++    /// Releases a Feature 18 handle (only call after GPU completion!).
++    pub(crate) fn release_feature(&self, handle: usize) {
++        if handle == 0 {
++            return;
++        }
++        let _held = crate::dlss::lock();
++        match self {
++            Self::OfficialNgx => {
++                if let Some(ngx) = crate::dlss::ngx() {
++                    // SAFETY: feature retired after GPU fence completion.
++                    unsafe { (ngx.release)(handle as *mut c_void) };
++                }
++            }
++            Self::Direct(m) => {
++                let _scope = CallerScope::enter();
++                // SAFETY: feature retired after GPU fence completion.
++                unsafe { (m.release)(handle as *mut c_void) };
++            }
++        }
++    }
++}
++
++// ---------- Compact pure-Rust SHA-256 (FIPS 180-4, zero extra dependencies) ----------
++
++struct Sha256 {
++    state: [u32; 8],
++    buf: [u8; 64],
++    buf_len: usize,
++    total_bits: u64,
++}
++
++impl Sha256 {
++    const fn new() -> Self {
++        Self {
++            state: [
++                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
++                0x5be0cd19,
++            ],
++            buf: [0; 64],
++            buf_len: 0,
++            total_bits: 0,
++        }
++    }
++
++    fn update(&mut self, mut data: &[u8]) {
++        self.total_bits = self.total_bits.wrapping_add((data.len() as u64) * 8);
++        if self.buf_len > 0 {
++            let need = 64 - self.buf_len;
++            let take = need.min(data.len());
++            self.buf[self.buf_len..self.buf_len + take].copy_from_slice(&data[..take]);
++            self.buf_len += take;
++            data = &data[take..];
++            if self.buf_len == 64 {
++                let block = self.buf;
++                self.compress(&block);
++                self.buf_len = 0;
++            }
++        }
++        while data.len() >= 64 {
++            let block: [u8; 64] = data[..64].try_into().unwrap();
++            self.compress(&block);
++            data = &data[64..];
++        }
++        if !data.is_empty() {
++            self.buf[..data.len()].copy_from_slice(data);
++            self.buf_len = data.len();
++        }
++    }
++
++    fn finalize_hex(mut self) -> String {
++        let bits = self.total_bits;
++        self.buf[self.buf_len] = 0x80;
++        self.buf_len += 1;
++        if self.buf_len > 56 {
++            self.buf[self.buf_len..].fill(0);
++            let block = self.buf;
++            self.compress(&block);
++            self.buf_len = 0;
++        }
++        self.buf[self.buf_len..56].fill(0);
++        self.buf[56..64].copy_from_slice(&bits.to_be_bytes());
++        let block = self.buf;
++        self.compress(&block);
++
++        let mut out = String::with_capacity(64);
++        for word in self.state {
++            use std::fmt::Write;
++            let _ = write!(&mut out, "{word:08X}");
++        }
++        out
++    }
++
++    fn compress(&mut self, block: &[u8; 64]) {
++        const K: [u32; 64] = [
++            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
++            0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
++            0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
++            0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
++            0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
++            0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
++            0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
++            0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
++            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
++            0xc67178f2,
++        ];
++        let mut w = [0u32; 64];
++        for i in 0..16 {
++            w[i] = u32::from_be_bytes(block[i * 4..i * 4 + 4].try_into().unwrap());
++        }
++        for i in 16..64 {
++            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
++            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
++            w[i] = w[i - 16]
++                .wrapping_add(s0)
++                .wrapping_add(w[i - 7])
++                .wrapping_add(s1);
++        }
++        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
++        for i in 0..64 {
++            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
++            let ch = (e & f) ^ ((!e) & g);
++            let t1 = h
++                .wrapping_add(s1)
++                .wrapping_add(ch)
++                .wrapping_add(K[i])
++                .wrapping_add(w[i]);
++            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
++            let maj = (a & b) ^ (a & c) ^ (b & c);
++            let t2 = s0.wrapping_add(maj);
++            h = g;
++            g = f;
++            f = e;
++            e = d.wrapping_add(t1);
++            d = c;
++            c = b;
++            b = a;
++            a = t1.wrapping_add(t2);
++        }
++        for (dst, add) in self.state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
++            *dst = dst.wrapping_add(add);
++        }
++    }
++}
++
++#[cfg(test)]
++pub(crate) fn sha256_bytes(data: &[u8]) -> String {
++    let mut h = Sha256::new();
++    h.update(data);
++    h.finalize_hex()
++}
++
++pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
++    let mut file = std::fs::File::open(path)?;
++    let mut h = Sha256::new();
++    let mut buf = vec![0u8; 64 * 1024];
++    loop {
++        let n = file.read(&mut buf)?;
++        if n == 0 {
++            break;
++        }
++        h.update(&buf[..n]);
++    }
++    Ok(h.finalize_hex())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn sha256_matches_nist_vectors_and_classifies_known_builds() {
++        assert_eq!(
++            sha256_bytes(b""),
++            "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
++        );
++        assert_eq!(
++            sha256_bytes(b"abc"),
++            "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"
++        );
++        assert_eq!(
++            sha256_bytes(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
++            "248D6A61D20638B8E5C026930C3E6039A33CE45964FF2167F6ECEDD419DB06C1"
++        );
++        assert_eq!(
++            KnownBuild::classify(SHA256_OPENNR_310_9_16),
++            KnownBuild::OpenNr310_9_16
++        );
++        assert_eq!(
++            KnownBuild::classify(SHA256_OFFICIAL_310_9_16),
++            KnownBuild::Official310_9_16
++        );
++        assert_eq!(
++            KnownBuild::classify(SHA256_OPENNR_310_8),
++            KnownBuild::OpenNr310_8
++        );
++        assert_eq!(KnownBuild::classify("0000"), KnownBuild::Unknown);
++    }
++
++    #[test]
++    fn verify_dll_trust_rejects_unpinned_digests_unless_explicitly_allowed() {
++        let pinned = DiscoveredDll {
++            path: PathBuf::from("nvngx_dlssnr.dll"),
++            sha256: SHA256_OPENNR_310_9_16.to_owned(),
++            build: KnownBuild::OpenNr310_9_16,
++        };
++        assert!(verify_dll_trust(&pinned, false).is_ok());
++
++        let unknown = DiscoveredDll {
++            path: PathBuf::from("nvngx_dlssnr.dll"),
++            sha256: "0".repeat(64),
++            build: KnownBuild::Unknown,
++        };
++        assert!(verify_dll_trust(&unknown, false).is_err());
++        assert!(verify_dll_trust(&unknown, true).is_ok());
++    }
++
++    #[test]
++    fn pe32plus_import_parser_finds_get_module_file_name_slots_and_rejects_bad_images() {
++        assert!(find_caller_path_iat_slots(&[0u8; 64]).is_err());
++
++        // Minimal valid PE32+ layout with one import descriptor containing
++        // GetModuleFileNameW, an ordinal import, GetProcAddress, and GetModuleFileNameA.
++        let mut img = vec![0u8; 0x600];
++        img[0..2].copy_from_slice(&0x5A4Du16.to_le_bytes());
++        img[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
++        // PE\0\0 at 0x80
++        img[0x80..0x84].copy_from_slice(&0x0000_4550u32.to_le_bytes());
++        let opt = 0x80 + 24;
++        img[opt..opt + 2].copy_from_slice(&0x020Bu16.to_le_bytes());
++        img[opt + 108..opt + 112].copy_from_slice(&16u32.to_le_bytes());
++        // Import directory at 0x200, size 40
++        img[opt + 120..opt + 124].copy_from_slice(&0x200u32.to_le_bytes());
++        img[opt + 124..opt + 128].copy_from_slice(&40u32.to_le_bytes());
++
++        // Descriptor 0 at 0x200: OriginalFirstThunk=0x260, Name=0x250, FirstThunk=0x300
++        img[0x200..0x204].copy_from_slice(&0x260u32.to_le_bytes());
++        img[0x20C..0x210].copy_from_slice(&0x250u32.to_le_bytes());
++        img[0x210..0x214].copy_from_slice(&0x300u32.to_le_bytes());
++
++        // Names at 0x400, 0x430, 0x460 (2-byte hint + ASCII + NUL)
++        img[0x402..0x402 + 19].copy_from_slice(b"GetModuleFileNameW\0");
++        img[0x432..0x432 + 15].copy_from_slice(b"GetProcAddress\0");
++        img[0x462..0x462 + 19].copy_from_slice(b"GetModuleFileNameA\0");
++
++        // ILT entries at 0x260
++        let ilt: [u64; 5] = [0x400, (1u64 << 63) | 7, 0x430, 0x460, 0];
++        for (i, val) in ilt.iter().enumerate() {
++            let off = 0x260 + i * 8;
++            img[off..off + 8].copy_from_slice(&val.to_le_bytes());
++        }
++
++        let slots = find_caller_path_iat_slots(&img).expect("valid synthetic PE32+");
++        assert_eq!(
++            slots,
++            vec![
++                IatSlot {
++                    rva: 0x300,
++                    wide: true
++                },
++                IatSlot {
++                    rva: 0x318,
++                    wide: false
++                },
++            ]
++        );
++    }
++}
+diff --git a/crates/larp-gpu/src/dlssnr/shaders.rs b/crates/larp-gpu/src/dlssnr/shaders.rs
+new file mode 100644
+index 0000000..cb4c828
+--- /dev/null
++++ b/crates/larp-gpu/src/dlssnr/shaders.rs
+@@ -0,0 +1,497 @@
++//! Compute shaders (`cs_5_1`) for DLSS 5 Neural Rendering preparation and
++//! presentation resolve:
++//! - `PASS 0` (`prep`): converts any display-encoded SDR swap-chain format
++//!   (`R8G8B8A8_UNORM`, `B8G8R8A8_UNORM`, `R10G10B10A2_UNORM`,
++//!   `R16G16B16A16_FLOAT`) into finite `[0, 1]` SDR for `DLSSNR.Color`, and
++//!   optionally fills `DLSSNR.ControlMask`.
++//! - `PASS 1` (`resolve`): composes `DLSSNR.Output` back with `direct`,
++//!   `mix`, or luminance-`ratio` blending, preserves alpha, re-composites the
++//!   untouched HUD delta `(shown - bare)` in single-plane mode (matching
++//!   `mvfg.hlsl` `PASS 7`), and renders an optional live split-screen A/B
++//!   divider (`compare_split > 0`).
++
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::*;
++
++const TABLE: u32 = 8; // t0..t3 (4 SRVs), u0..u3 (4 UAVs)
++const SRVS: u32 = 4;
++const TABLES: u32 = 64;
++const CONSTANTS: u32 = 16;
++
++const PASS_PREP: usize = 0;
++const PASS_RESOLVE: usize = 1;
++const PASSES: usize = 2;
++
++const FLAG_WRITE_MASK: u32 = 1;
++const FLAG_HAS_HUD_OVERLAY: u32 = 2;
++const FLAG_MEASURE_DELTA: u32 = 4;
++
++const SOURCE: &str = r#"
++Texture2D<float4> srcBare : register(t0);
++Texture2D<float4> srcNr   : register(t1);
++Texture2D<float4> srcHud  : register(t2);
++Texture2D<float4> srcPad  : register(t3);
++
++RWTexture2D<float4> dst0 : register(u0);
++RWTexture2D<float4> dst1 : register(u1);
++RWTexture2D<float4> dst2 : register(u2);
++RWByteAddressBuffer deltaBuf : register(u3);
++
++cbuffer Params : register(b0) {
++    uint width;
++    uint height;
++    uint blend_mode;     // 0 = direct, 1 = mix, 2 = ratio
++    uint flags;          // bit 0: write control mask; bit 1: re-composite HUD into dst1
++    float mix_amount;
++    float split_x;       // 0 = off, >0 = pixel x of A/B split (left=orig, right=NR)
++    float hud_delta_gain;
++    float mask_r;
++    float mask_g;
++    float mask_b;
++    float pad0;
++    float pad1;
++    float pad2;
++    float pad3;
++    float pad4;
++    float pad5;
++};
++
++float3 sanitize_sdr(float3 c) {
++    return saturate(isfinite(c) ? c : float3(0.0, 0.0, 0.0));
++}
++
++float luma709(float3 c) {
++    return dot(c, float3(0.2126, 0.7152, 0.0722));
++}
++
++#if PASS == 0
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID) {
++    if (id.x == 0u && id.y == 0u && (flags & 4u) != 0u) {
++        deltaBuf.Store2(0u, uint2(0u, 0u));
++    }
++    if (id.x >= width || id.y >= height) return;
++    int2 p = int2(id.xy);
++    float4 c = srcBare.Load(int3(p, 0));
++    dst0[p] = float4(sanitize_sdr(c.rgb), 1.0);
++    if ((flags & 1u) != 0u) {
++        dst1[p] = float4(mask_r, mask_g, mask_b, 1.0);
++    }
++}
++#elif PASS == 1
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID) {
++    if (id.x >= width || id.y >= height) return;
++    int2 p = int2(id.xy);
++    float4 orig = srcBare.Load(int3(p, 0));
++    float3 orig_rgb = sanitize_sdr(orig.rgb);
++    float3 nr_rgb = sanitize_sdr(srcNr.Load(int3(p, 0)).rgb);
++
++    // Sparse 16x16 grid mean-absolute-difference meter (~0.002ms) proving whether
++    // DLSS-NR actually modified pixels vs passthrough.
++    if ((flags & 4u) != 0u && ((id.x | id.y) & 15u) == 0u) {
++        float3 ad = abs(nr_rgb - orig_rgb);
++        uint q = uint(round(((ad.r + ad.g + ad.b) * (1.0 / 3.0)) * 4096.0));
++        uint ignored = 0u;
++        deltaBuf.InterlockedAdd(0u, q, ignored);
++        deltaBuf.InterlockedAdd(4u, 1u, ignored);
++    }
++
++    float3 composed = nr_rgb;
++    if (blend_mode == 1u) {
++        composed = lerp(orig_rgb, nr_rgb, saturate(mix_amount));
++    } else if (blend_mode == 2u) {
++        // Luminance-ratio composition with chroma transfer: preserves highlight roll-off.
++        float lo = max(luma709(orig_rgb), 1e-4);
++        float ln = max(luma709(nr_rgb), 1e-4);
++        float ratio = clamp(ln / lo, 0.25, 4.0);
++        float3 scaled = saturate(orig_rgb * ratio);
++        float3 nr_chroma = nr_rgb - ln;
++        float3 combined = saturate(scaled + nr_chroma * 0.5);
++        composed = lerp(orig_rgb, combined, saturate(mix_amount));
++    }
++
++    bool left_side = (split_x > 0.5) && (float(p.x) < split_x);
++    bool on_divider = (split_x > 0.5) && (abs(float(p.x) - split_x) < 1.25);
++
++    float3 bare_final = left_side ? orig_rgb : composed;
++    if (on_divider) {
++        bare_final = float3(1.0, 0.25, 0.85);
++    }
++    dst0[p] = float4(bare_final, orig.a);
++
++    if ((flags & 2u) != 0u) {
++        float4 shown = srcHud.Load(int3(p, 0));
++        float3 d = abs(shown.rgb - orig.rgb);
++        float w = saturate(max(d.r, max(d.g, d.b)) * hud_delta_gain);
++        float4 with_hud = float4(bare_final, shown.a);
++        if (w > 0.0 && !on_divider) {
++            with_hud = lerp(with_hud, shown, w);
++        }
++        dst1[p] = with_hud;
++    }
++}
++#endif
++"#;
++
++#[repr(C)]
++#[derive(Clone, Copy, Default)]
++struct Constants {
++    width: u32,
++    height: u32,
++    blend_mode: u32,
++    flags: u32,
++    mix_amount: f32,
++    split_x: f32,
++    hud_delta_gain: f32,
++    mask_r: f32,
++    mask_g: f32,
++    mask_b: f32,
++    pad: [f32; 6],
++}
++const _: () = assert!(size_of::<Constants>() == CONSTANTS as usize * 4);
++
++pub(crate) struct Shared {
++    root: ID3D12RootSignature,
++    pipelines: [ID3D12PipelineState; PASSES],
++    views: ID3D12DescriptorHeap,
++    cpu: usize,
++    gpu: u64,
++    step: u32,
++    next: AtomicU32,
++}
++
++// SAFETY: D3D12 objects are free-threaded; descriptor ring advances atomically.
++unsafe impl Send for Shared {}
++unsafe impl Sync for Shared {}
++
++pub(crate) fn shared(device: &ID3D12Device) -> Result<&'static Shared, String> {
++    static SHARED: OnceLock<Result<Shared, String>> = OnceLock::new();
++    SHARED
++        .get_or_init(|| Shared::new(device))
++        .as_ref()
++        .map_err(Clone::clone)
++}
++
++impl Shared {
++    fn new(device: &ID3D12Device) -> Result<Self, String> {
++        let range = |kind, count, at| D3D12_DESCRIPTOR_RANGE {
++            RangeType: kind,
++            NumDescriptors: count,
++            BaseShaderRegister: 0,
++            RegisterSpace: 0,
++            OffsetInDescriptorsFromTableStart: at,
++        };
++        let ranges = [
++            range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, SRVS, 0),
++            range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, TABLE - SRVS, SRVS),
++        ];
++        let params = [
++            crate::host::root_param_constants(0, CONSTANTS),
++            D3D12_ROOT_PARAMETER {
++                ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
++                Anonymous: D3D12_ROOT_PARAMETER_0 {
++                    DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
++                        NumDescriptorRanges: ranges.len() as u32,
++                        pDescriptorRanges: ranges.as_ptr(),
++                    },
++                },
++                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++            },
++        ];
++        let desc = D3D12_ROOT_SIGNATURE_DESC {
++            NumParameters: params.len() as u32,
++            pParameters: params.as_ptr(),
++            NumStaticSamplers: 0,
++            pStaticSamplers: std::ptr::null(),
++            Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
++        };
++        let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
++        // SAFETY: live root-sig description and device.
++        let (root, views) = unsafe {
++            let mut blob: Option<windows::Win32::Graphics::Direct3D::ID3DBlob> = None;
++            D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &mut blob, None)
++                .map_err(|e| format!("dlssnr root signature serialize failed ({e})"))?;
++            let blob = blob.ok_or("dlssnr root signature returned no blob")?;
++            let bytes = std::slice::from_raw_parts(
++                blob.GetBufferPointer().cast::<u8>(),
++                blob.GetBufferSize(),
++            );
++            let root: ID3D12RootSignature = device
++                .CreateRootSignature(0, bytes)
++                .map_err(|e| format!("dlssnr CreateRootSignature failed ({e})"))?;
++            let views: ID3D12DescriptorHeap = device
++                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
++                    Type: kind,
++                    NumDescriptors: TABLE * TABLES,
++                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
++                    NodeMask: 0,
++                })
++                .map_err(|e| format!("dlssnr descriptor heap failed ({e})"))?;
++            (root, views)
++        };
++
++        let mut built = Vec::with_capacity(PASSES);
++        for pass in 0..PASSES {
++            let code = compile_pass(pass)?;
++            // SAFETY: live root signature and compiled DXBC bytecode.
++            let pso = unsafe {
++                device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
++                    pRootSignature: std::mem::transmute_copy(&root),
++                    CS: D3D12_SHADER_BYTECODE {
++                        pShaderBytecode: code.as_ptr().cast(),
++                        BytecodeLength: code.len(),
++                    },
++                    ..Default::default()
++                })
++            }
++            .map_err(|e| format!("dlssnr compute PSO pass {pass} failed ({e})"))?;
++            built.push(pso);
++        }
++        let pipelines: [ID3D12PipelineState; PASSES] =
++            built.try_into().map_err(|_| "dlssnr PSO count mismatch")?;
++        // SAFETY: live heap and device.
++        unsafe {
++            Ok(Self {
++                cpu: views.GetCPUDescriptorHandleForHeapStart().ptr,
++                gpu: views.GetGPUDescriptorHandleForHeapStart().ptr,
++                step: device.GetDescriptorHandleIncrementSize(kind),
++                views,
++                root,
++                pipelines,
++                next: AtomicU32::new(0),
++            })
++        }
++    }
++
++    fn alloc_table(&self) -> (usize, u64) {
++        let slot = self.next.fetch_add(1, Relaxed) % TABLES;
++        let offset = u64::from(slot * TABLE * self.step);
++        (self.cpu + offset as usize, self.gpu + offset)
++    }
++
++    fn write_srv(
++        &self,
++        device: &ID3D12Device,
++        base_cpu: usize,
++        slot: u32,
++        res: &ID3D12Resource,
++        format: DXGI_FORMAT,
++    ) {
++        let srv = D3D12_SHADER_RESOURCE_VIEW_DESC {
++            Format: format,
++            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
++            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
++                Texture2D: D3D12_TEX2D_SRV {
++                    MipLevels: 1,
++                    ..Default::default()
++                },
++            },
++        };
++        let handle = D3D12_CPU_DESCRIPTOR_HANDLE {
++            ptr: base_cpu + (slot * self.step) as usize,
++        };
++        // SAFETY: live resource and valid descriptor slot.
++        unsafe { device.CreateShaderResourceView(res, Some(&srv), handle) };
++    }
++
++    fn write_uav(
++        &self,
++        device: &ID3D12Device,
++        base_cpu: usize,
++        slot: u32,
++        res: &ID3D12Resource,
++        format: DXGI_FORMAT,
++    ) {
++        let uav = D3D12_UNORDERED_ACCESS_VIEW_DESC {
++            Format: format,
++            ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
++            Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
++                Texture2D: D3D12_TEX2D_UAV::default(),
++            },
++        };
++        let handle = D3D12_CPU_DESCRIPTOR_HANDLE {
++            ptr: base_cpu + ((SRVS + slot) * self.step) as usize,
++        };
++        // SAFETY: live UAV-capable resource and valid descriptor slot.
++        unsafe { device.CreateUnorderedAccessView(res, None, Some(&uav), handle) };
++    }
++
++    fn write_raw_uav(
++        &self,
++        device: &ID3D12Device,
++        base_cpu: usize,
++        slot: u32,
++        buf: &ID3D12Resource,
++        dwords: u32,
++    ) {
++        let uav = D3D12_UNORDERED_ACCESS_VIEW_DESC {
++            Format: DXGI_FORMAT_R32_TYPELESS,
++            ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
++            Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
++                Buffer: D3D12_BUFFER_UAV {
++                    FirstElement: 0,
++                    NumElements: dwords,
++                    StructureByteStride: 0,
++                    CounterOffsetInBytes: 0,
++                    Flags: D3D12_BUFFER_UAV_FLAG_RAW,
++                },
++            },
++        };
++        let handle = D3D12_CPU_DESCRIPTOR_HANDLE {
++            ptr: base_cpu + ((SRVS + slot) * self.step) as usize,
++        };
++        // SAFETY: live raw buffer and valid descriptor slot.
++        unsafe { device.CreateUnorderedAccessView(buf, None, Some(&uav), handle) };
++    }
++
++    /// Records `PASS 0`: converts `src_bare` into `dst_nr_in` (and optionally
++    /// fills `dst_mask` with `mask_rgb` and zeroes `delta_buf`).
++    #[allow(clippy::too_many_arguments)]
++    pub(crate) fn record_prep(
++        &self,
++        device: &ID3D12Device,
++        list: &ID3D12GraphicsCommandList,
++        size: [u32; 2],
++        src_bare: &ID3D12Resource,
++        src_format: DXGI_FORMAT,
++        dst_nr_in: &ID3D12Resource,
++        nr_format: DXGI_FORMAT,
++        dst_mask: Option<&ID3D12Resource>,
++        mask_rgb: Option<[f32; 3]>,
++        delta_buf: Option<&ID3D12Resource>,
++    ) {
++        let (cpu, gpu) = self.alloc_table();
++        self.write_srv(device, cpu, 0, src_bare, src_format);
++        self.write_uav(device, cpu, 0, dst_nr_in, nr_format);
++        let (mut flags, rgb) = match (dst_mask, mask_rgb) {
++            (Some(mask), Some(rgb)) => {
++                self.write_uav(device, cpu, 1, mask, DXGI_FORMAT_R8G8B8A8_UNORM);
++                (FLAG_WRITE_MASK, rgb)
++            }
++            _ => (0, [1.0; 3]),
++        };
++        if let Some(buf) = delta_buf {
++            self.write_raw_uav(device, cpu, 3, buf, 2);
++            flags |= FLAG_MEASURE_DELTA;
++        }
++        let constants = Constants {
++            width: size[0],
++            height: size[1],
++            flags,
++            mask_r: rgb[0],
++            mask_g: rgb[1],
++            mask_b: rgb[2],
++            ..Default::default()
++        };
++        self.dispatch(list, PASS_PREP, gpu, &constants, size);
++    }
++
++    /// Records `PASS 1`: composes `src_nr` against `src_bare` into
++    /// `dst_bare_out`, and optionally re-composites single-plane HUD from
++    /// `src_shown_hud` into `dst_hud_out`.
++    #[allow(clippy::too_many_arguments)]
++    pub(crate) fn record_resolve(
++        &self,
++        device: &ID3D12Device,
++        list: &ID3D12GraphicsCommandList,
++        size: [u32; 2],
++        src_bare: &ID3D12Resource,
++        src_format: DXGI_FORMAT,
++        src_nr: &ID3D12Resource,
++        nr_format: DXGI_FORMAT,
++        dst_bare_out: &ID3D12Resource,
++        out_format: DXGI_FORMAT,
++        hud_pair: Option<(&ID3D12Resource, &ID3D12Resource)>,
++        delta_buf: Option<&ID3D12Resource>,
++        blend_mode: u32,
++        mix_amount: f32,
++        compare_split: f32,
++        hud_delta_gain: f32,
++    ) {
++        let (cpu, gpu) = self.alloc_table();
++        self.write_srv(device, cpu, 0, src_bare, src_format);
++        self.write_srv(device, cpu, 1, src_nr, nr_format);
++        self.write_uav(device, cpu, 0, dst_bare_out, out_format);
++        let mut flags = if let Some((src_hud, dst_hud_out)) = hud_pair {
++            self.write_srv(device, cpu, 2, src_hud, src_format);
++            self.write_uav(device, cpu, 1, dst_hud_out, out_format);
++            FLAG_HAS_HUD_OVERLAY
++        } else {
++            0
++        };
++        if let Some(buf) = delta_buf {
++            self.write_raw_uav(device, cpu, 3, buf, 2);
++            flags |= FLAG_MEASURE_DELTA;
++        }
++        let split_x = if compare_split > 0.005 {
++            compare_split.clamp(0.0, 1.0) * (size[0] as f32)
++        } else {
++            0.0
++        };
++        let constants = Constants {
++            width: size[0],
++            height: size[1],
++            blend_mode,
++            flags,
++            mix_amount,
++            split_x,
++            hud_delta_gain,
++            ..Default::default()
++        };
++        self.dispatch(list, PASS_RESOLVE, gpu, &constants, size);
++    }
++
++    fn dispatch(
++        &self,
++        list: &ID3D12GraphicsCommandList,
++        pass: usize,
++        gpu_table: u64,
++        constants: &Constants,
++        size: [u32; 2],
++    ) {
++        let gx = size[0].div_ceil(8);
++        let gy = size[1].div_ceil(8);
++        // SAFETY: open command list, live heap/root/PSO, valid constants pointer.
++        unsafe {
++            list.SetDescriptorHeaps(&[Some(self.views.clone())]);
++            list.SetComputeRootSignature(&self.root);
++            list.SetPipelineState(&self.pipelines[pass]);
++            list.SetComputeRoot32BitConstants(
++                0,
++                CONSTANTS,
++                std::ptr::from_ref(constants).cast(),
++                0,
++            );
++            list.SetComputeRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu_table });
++            list.Dispatch(gx, gy, 1);
++        }
++    }
++}
++
++fn compile_pass(pass: usize) -> Result<Vec<u8>, String> {
++    let source = format!("#define PASS {pass}\n{SOURCE}");
++    crate::host::compile(
++        &source,
++        windows::core::s!("main"),
++        windows::core::s!("cs_5_1"),
++    )
++    .map_err(|e| format!("dlssnr pass {pass} did not compile ({e})"))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn dlssnr_prep_and_resolve_shaders_compile_to_cs_5_1() {
++        let prep = compile_pass(PASS_PREP).expect("PASS 0 (prep) must compile");
++        let resolve = compile_pass(PASS_RESOLVE).expect("PASS 1 (resolve) must compile");
++        assert!(!prep.is_empty());
++        assert!(!resolve.is_empty());
++    }
++}
+diff --git a/crates/larp-gpu/src/dlssnr/timing.rs b/crates/larp-gpu/src/dlssnr/timing.rs
+new file mode 100644
+index 0000000..904af71
+--- /dev/null
++++ b/crates/larp-gpu/src/dlssnr/timing.rs
+@@ -0,0 +1,276 @@
++//! Non-blocking GPU timestamp + pixel-delta ring for measuring real DLSS 5
++//! (`DLSS-NR`) execution time and mean-absolute pixel difference without
++//! stalling the CPU.
++
++use std::sync::atomic::{AtomicU32, Ordering};
++
++use windows::Win32::Graphics::Direct3D12::*;
++
++use crate::host::transition;
++
++const SLOTS: usize = 4;
++/// 4 timestamps per slot: [total_start, eval_start, eval_end, total_end].
++const QUERIES_PER_SLOT: u32 = 4;
++const TOTAL_QUERIES: u32 = SLOTS as u32 * QUERIES_PER_SLOT;
++const DELTA_BYTES: u64 = 8; // [sum_abs_diff_q12, sample_count]
++
++/// Smoothed GPU time in ms and mean pixel delta in % (`NaN` before first sample).
++static EVAL_MS: AtomicU32 = AtomicU32::new(u32::MAX);
++static TOTAL_MS: AtomicU32 = AtomicU32::new(u32::MAX);
++static DELTA_PCT: AtomicU32 = AtomicU32::new(u32::MAX);
++
++pub(crate) fn eval_ms() -> Option<f32> {
++    let v = f32::from_bits(EVAL_MS.load(Ordering::Relaxed));
++    v.is_finite().then_some(v)
++}
++
++pub(crate) fn total_ms() -> Option<f32> {
++    let v = f32::from_bits(TOTAL_MS.load(Ordering::Relaxed));
++    v.is_finite().then_some(v)
++}
++
++pub(crate) fn delta_pct() -> Option<f32> {
++    let v = f32::from_bits(DELTA_PCT.load(Ordering::Relaxed));
++    v.is_finite().then_some(v)
++}
++
++pub(crate) fn clear() {
++    EVAL_MS.store(u32::MAX, Ordering::Relaxed);
++    TOTAL_MS.store(u32::MAX, Ordering::Relaxed);
++    DELTA_PCT.store(u32::MAX, Ordering::Relaxed);
++}
++
++pub(crate) struct GpuTimer {
++    heap: ID3D12QueryHeap,
++    readback: ID3D12Resource,
++    delta_uav: ID3D12Resource,
++    delta_readback: ID3D12Resource,
++    freq: f64,
++    next: usize,
++    ready: [bool; SLOTS],
++    ema_eval: Option<f32>,
++    ema_total: Option<f32>,
++    ema_delta: Option<f32>,
++}
++
++// SAFETY: D3D12 query heap & buffers accessed exclusively under `dlssnr` session mutex.
++unsafe impl Send for GpuTimer {}
++
++fn make_buffer(
++    device: &ID3D12Device,
++    heap_type: D3D12_HEAP_TYPE,
++    width: u64,
++    flags: D3D12_RESOURCE_FLAGS,
++    state: D3D12_RESOURCE_STATES,
++) -> Option<ID3D12Resource> {
++    let desc = D3D12_RESOURCE_DESC {
++        Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
++        Width: width,
++        Height: 1,
++        DepthOrArraySize: 1,
++        MipLevels: 1,
++        SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
++            Count: 1,
++            Quality: 0,
++        },
++        Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
++        Flags: flags,
++        ..Default::default()
++    };
++    let props = D3D12_HEAP_PROPERTIES {
++        Type: heap_type,
++        ..Default::default()
++    };
++    let mut res: Option<ID3D12Resource> = None;
++    // SAFETY: plain buffer creation.
++    unsafe {
++        device.CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut res)
++    }
++    .ok()?;
++    res
++}
++
++impl GpuTimer {
++    pub(crate) fn new(device: &ID3D12Device, freq: u64) -> Option<Self> {
++        if freq == 0 {
++            return None;
++        }
++        let heap_desc = D3D12_QUERY_HEAP_DESC {
++            Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP,
++            Count: TOTAL_QUERIES,
++            NodeMask: 0,
++        };
++        let mut heap: Option<ID3D12QueryHeap> = None;
++        // SAFETY: plain query heap creation.
++        unsafe { device.CreateQueryHeap(&heap_desc, &mut heap) }.ok()?;
++        let heap = heap?;
++        let readback = make_buffer(
++            device,
++            D3D12_HEAP_TYPE_READBACK,
++            u64::from(TOTAL_QUERIES) * 8,
++            D3D12_RESOURCE_FLAG_NONE,
++            D3D12_RESOURCE_STATE_COPY_DEST,
++        )?;
++        let delta_uav = make_buffer(
++            device,
++            D3D12_HEAP_TYPE_DEFAULT,
++            DELTA_BYTES,
++            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
++            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++        )?;
++        let delta_readback = make_buffer(
++            device,
++            D3D12_HEAP_TYPE_READBACK,
++            DELTA_BYTES * SLOTS as u64,
++            D3D12_RESOURCE_FLAG_NONE,
++            D3D12_RESOURCE_STATE_COPY_DEST,
++        )?;
++        Some(Self {
++            heap,
++            readback,
++            delta_uav,
++            delta_readback,
++            freq: freq as f64,
++            next: 0,
++            ready: [false; SLOTS],
++            ema_eval: None,
++            ema_total: None,
++            ema_delta: None,
++        })
++    }
++
++    pub(crate) fn delta_uav(&self) -> &ID3D12Resource {
++        &self.delta_uav
++    }
++
++    /// Reads the oldest slot (`SLOTS` frames behind — already finished on GPU)
++    /// and returns the slot index to write for the current frame.
++    pub(crate) fn begin(&mut self, list: &ID3D12GraphicsCommandList) -> usize {
++        let slot = self.next % SLOTS;
++        self.next = self.next.wrapping_add(1);
++        if self.ready[slot] {
++            self.harvest(slot);
++        }
++        let base = slot as u32 * QUERIES_PER_SLOT;
++        // SAFETY: open direct command list and valid query index.
++        unsafe { list.EndQuery(&self.heap, D3D12_QUERY_TYPE_TIMESTAMP, base) };
++        slot
++    }
++
++    pub(crate) fn mark_eval_start(&self, list: &ID3D12GraphicsCommandList, slot: usize) {
++        let base = slot as u32 * QUERIES_PER_SLOT;
++        // SAFETY: open direct command list and valid query index.
++        unsafe { list.EndQuery(&self.heap, D3D12_QUERY_TYPE_TIMESTAMP, base + 1) };
++    }
++
++    pub(crate) fn mark_eval_end(&self, list: &ID3D12GraphicsCommandList, slot: usize) {
++        let base = slot as u32 * QUERIES_PER_SLOT;
++        // SAFETY: open direct command list and valid query index.
++        unsafe { list.EndQuery(&self.heap, D3D12_QUERY_TYPE_TIMESTAMP, base + 2) };
++    }
++
++    pub(crate) fn end(&mut self, list: &ID3D12GraphicsCommandList, slot: usize) {
++        let base = slot as u32 * QUERIES_PER_SLOT;
++        // SAFETY: open direct command list, valid query indices, and valid buffer offsets.
++        unsafe {
++            list.ResourceBarrier(&[transition(
++                &self.delta_uav,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                D3D12_RESOURCE_STATE_COPY_SOURCE,
++            )]);
++            list.CopyBufferRegion(
++                &self.delta_readback,
++                slot as u64 * DELTA_BYTES,
++                &self.delta_uav,
++                0,
++                DELTA_BYTES,
++            );
++            list.ResourceBarrier(&[transition(
++                &self.delta_uav,
++                D3D12_RESOURCE_STATE_COPY_SOURCE,
++                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++            )]);
++            list.EndQuery(&self.heap, D3D12_QUERY_TYPE_TIMESTAMP, base + 3);
++            list.ResolveQueryData(
++                &self.heap,
++                D3D12_QUERY_TYPE_TIMESTAMP,
++                base,
++                QUERIES_PER_SLOT,
++                &self.readback,
++                u64::from(base) * 8,
++            );
++        }
++        self.ready[slot] = true;
++    }
++
++    fn harvest(&mut self, slot: usize) {
++        let smooth = |prev: &mut Option<f32>, sample: f32| -> f32 {
++            let next = match *prev {
++                Some(p) => p * 0.85 + sample * 0.15,
++                None => sample,
++            };
++            *prev = Some(next);
++            next
++        };
++
++        let byte_start = slot * QUERIES_PER_SLOT as usize * 8;
++        let byte_end = byte_start + QUERIES_PER_SLOT as usize * 8;
++        let range = D3D12_RANGE {
++            Begin: byte_start,
++            End: byte_end,
++        };
++        let mut ptr = std::ptr::null_mut();
++        // SAFETY: readback buffer is readable for `[byte_start, byte_end)`.
++        if unsafe { self.readback.Map(0, Some(&range), Some(&mut ptr)) }.is_ok() && !ptr.is_null() {
++            let ticks = unsafe {
++                let base = ptr.cast::<u8>().add(byte_start).cast::<u64>();
++                [
++                    base.read(),
++                    base.add(1).read(),
++                    base.add(2).read(),
++                    base.add(3).read(),
++                ]
++            };
++            let empty = D3D12_RANGE { Begin: 0, End: 0 };
++            // SAFETY: matched Map/Unmap pair.
++            unsafe { self.readback.Unmap(0, Some(&empty)) };
++            if ticks[2] >= ticks[1] && ticks[3] >= ticks[0] {
++                let eval = ((ticks[2] - ticks[1]) as f64 / self.freq * 1000.0) as f32;
++                let total = ((ticks[3] - ticks[0]) as f64 / self.freq * 1000.0) as f32;
++                if eval.is_finite() && total.is_finite() && total < 200.0 {
++                    let e = smooth(&mut self.ema_eval, eval);
++                    let t = smooth(&mut self.ema_total, total);
++                    EVAL_MS.store(e.to_bits(), Ordering::Relaxed);
++                    TOTAL_MS.store(t.to_bits(), Ordering::Relaxed);
++                }
++            }
++        }
++
++        let d_start = slot * DELTA_BYTES as usize;
++        let d_end = d_start + DELTA_BYTES as usize;
++        let d_range = D3D12_RANGE {
++            Begin: d_start,
++            End: d_end,
++        };
++        let mut d_ptr = std::ptr::null_mut();
++        // SAFETY: readback buffer is readable for `[d_start, d_end)`.
++        if unsafe { self.delta_readback.Map(0, Some(&d_range), Some(&mut d_ptr)) }.is_ok()
++            && !d_ptr.is_null()
++        {
++            let (sum_q12, count) = unsafe {
++                let base = d_ptr.cast::<u8>().add(d_start).cast::<u32>();
++                (base.read(), base.add(1).read())
++            };
++            let empty = D3D12_RANGE { Begin: 0, End: 0 };
++            // SAFETY: matched Map/Unmap pair.
++            unsafe { self.delta_readback.Unmap(0, Some(&empty)) };
++            if count > 0 {
++                let pct = (sum_q12 as f64 / (f64::from(count) * 4096.0) * 100.0) as f32;
++                if pct.is_finite() {
++                    let d = smooth(&mut self.ema_delta, pct);
++                    DELTA_PCT.store(d.to_bits(), Ordering::Relaxed);
++                }
++            }
++        }
++    }
++}
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 74e11ea..d986fea 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -14683,7 +14683,7 @@ impl Host {
+ 
+ /// The swap chain formats a presented texture can be copied into: its own
+ /// family's.
+-fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
++pub(crate) fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+     Some(match format.0 {
+         27..=32 => DXGI_FORMAT_R8G8B8A8_UNORM,
+         87 | 90 | 91 => DXGI_FORMAT_B8G8R8A8_UNORM,
+@@ -15520,13 +15520,22 @@ impl Host {
+         let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
+         let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
+         let xefg = crate::xefg::presents();
++        // DLSS 5 Neural Rendering: the picture enhanced ahead of frame
++        // generation and the copy below, which read it in the title's place.
++        crate::dlssnr::poll();
++        let enhanced = if read_now || !crate::dlssnr::active() {
++            None
++        } else {
++            crate::dlssfg::neural_rendering(self, &p.swap_chain, shown, size, format)
++        };
+         let dlssfg_t0 = std::time::Instant::now();
+-        let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now);
++        let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, enhanced.as_ref(), &laid, size, size, format, read_now);
+         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
+         if dlssfg_presented {
+             p.meter.frame(p.hwnd);
+             return Some(false);
+         }
++        let picture = enhanced.as_ref().map_or(texture, |enhanced| &enhanced.texture);
+         // SAFETY: our swap chain, list and a live source texture.
+         unsafe {
+             let index = p.swap_chain.GetCurrentBackBufferIndex();
+@@ -15579,7 +15588,7 @@ impl Host {
+             // scene before `planes::record` and `overlay::record` composite the
+             // HUD/UI unwarped on top.
+             let sl_warped = crate::dlssfg::take_streamline_warped();
+-            let direct_warped = if sl_warped.is_none() && !xefg && crate::framewarp::active() {
++            let direct_warped = if enhanced.is_none() && sl_warped.is_none() && !xefg && crate::framewarp::active() {
+                 crate::dlssfg::take_for_framewarp().and_then(|fw_in| {
+                     let res = crate::framewarp::record_warp(
+                         self,
+@@ -15597,7 +15606,7 @@ impl Host {
+             } else {
+                 None
+             };
+-            let copy_src = sl_warped.as_ref().or(direct_warped.as_ref()).unwrap_or(texture);
++            let copy_src = sl_warped.as_ref().or(direct_warped.as_ref()).unwrap_or(picture);
+             list.CopyResource(&back, copy_src);
+             if let Some(ref w) = sl_warped {
+                 copy.hold(Box::new(w.clone()));
+@@ -15605,8 +15614,11 @@ impl Host {
+             if let Some(ref w) = direct_warped {
+                 copy.hold(Box::new(w.clone()));
+             }
++            if let Some(enhanced) = &enhanced {
++                copy.hold(Box::new(enhanced.clone()));
++            }
+             if xefg {
+-                if let Some(inputs) = crate::xefg::tag(list, texture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
++                if let Some(inputs) = crate::xefg::tag(list, picture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
+                     copy.hold(Box::new(inputs));
+                 }
+             }
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index dce8ff0..58f982a 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -57,6 +57,7 @@ pub mod bvh;
+ pub mod dlss;
+ pub mod dlssfg;
+ pub mod framewarp;
++pub mod dlssnr;
+ pub mod rr;
+ pub(crate) mod mip_bias;
+ pub mod ffx;
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index de5f2b8..5a56e52 100644
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -793,6 +793,9 @@ mod sampler {
+             if !busy.is_nan() {
+                 rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
+             }
++            if let Some(nr) = crate::dlssnr::perf_line() {
++                rows.push(line("DLSS 5", nr, Tone::Value));
++            }
+             // The processors: this process's share of all of them, and the
+             // whole PC's (near 100% the PC is the limit, not the card).
+             if let Some((own, pc, busiest)) = super::cpu_percent() {
+diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
+index 213e889..7abc98a 100644
+--- a/crates/larp-hle/src/lib.rs
++++ b/crates/larp-hle/src/lib.rs
+@@ -33,6 +33,7 @@ pub use larp_gpu::cardmem;
+ pub use larp_gpu::cardzones;
+ pub use larp_gpu::dlss;
+ pub use larp_gpu::dlssfg;
++pub use larp_gpu::dlssnr;
+ pub use larp_gpu::rr;
+ pub use larp_gpu::ffx;
+ pub use larp_gpu::fsr;
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 1c0d2bd..eccdc5e 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2725,6 +2725,17 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
+                         let next = crate::vehicle::cycle_auto_center();
+                         let _ = set_vehicle_auto_center_mode(next);
+                     }
++                    // Only once DLSS 5 is loaded, so F11 stays free for
++                    // controls.ini otherwise: F11 turns it on or off,
++                    // Ctrl+F11 the side-by-side comparison.
++                    0x7A /* VK_F11 */ if crate::dlssnr::ready() => {
++                        // SAFETY: plain Win32 call.
++                        if unsafe { GetAsyncKeyState(0x11 /* VK_CONTROL */) } < 0 {
++                            crate::dlssnr::cycle_split();
++                        } else {
++                            crate::dlssnr::toggle();
++                        }
++                    }
+                     0xDB | 0xDD if crate::mouselook::captured() => {
+                         let factor = if wparam == 0xDB { 1.0 / 1.15 } else { 1.15 };
+                         match step_aim_sensitivity(factor) {
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index bfc6ef5..ed152a1 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -30,7 +30,7 @@ use std::sync::Mutex;
+ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+ 
+ use larp_game::hooks::SettingsManager;
+-use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
++use larp_game::settings::{BLOCK_SIZE, DlssNr, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+ 
+ pub use menu::{
+     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
+@@ -246,13 +246,15 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+             "2" if s.target == Target::TextureDetail => Some(2.0),
+             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+         },
+-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr => {
++        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::DlssNr(DlssNr::Enabled) => {
+             match text.trim().to_ascii_lowercase().as_str() {
+                 "0" | "off" | "false" | "no" => Some(0.0),
+                 "1" | "on" | "true" | "yes" => Some(1.0),
+                 _ => None,
+             }
+         }
++        // No variable sets DLSS 5's other options (`dlss5.ini` tunes past the menu).
++        Target::DlssNr(_) => None,
+         Target::DisplayMode => match text.trim().to_ascii_lowercase().as_str() {
+             "windowed" | "window" | "0" => Some(0.0),
+             "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "fullscreen" | "exclusive" | "1" => {
+@@ -317,10 +319,38 @@ fn ours(target: Target, value: Option<f64>) {
+         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
+         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
+         Target::PanelScale => larp_gpu::overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
++        Target::DlssNr(nr) => ask_dlss_nr(nr, value),
+         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
+     }
+ }
+ 
++/// Gives DLSS 5 one of its options. Left at default (`None`), each takes
++/// the runtime's own (`dlssnr::config::Config::default`), which the menu's
++/// "default (...)" text is checked against (`tests`).
++fn ask_dlss_nr(nr: DlssNr, value: Option<f64>) {
++    use larp_gpu::dlssnr;
++    let d = dlssnr::config::Config::default();
++    let code = |default: u32| value.map_or(default, |v| v as u32);
++    let amount = |default: f32| value.unwrap_or(f64::from(default));
++    match nr {
++        DlssNr::Enabled => dlssnr::ask_enabled(value.map_or(d.enabled, |v| v >= 0.5)),
++        DlssNr::Preset => dlssnr::ask_preset(code(d.preset as u32)),
++        DlssNr::Style => dlssnr::ask_style(code(d.style as u32)),
++        DlssNr::Intensity => dlssnr::ask_intensity(amount(d.intensity)),
++        DlssNr::LocalTone => dlssnr::ask_local_tone(amount(d.local_tone)),
++        DlssNr::LocalStructure => dlssnr::ask_local_structure(amount(d.local_structure)),
++        DlssNr::AutoMask => dlssnr::ask_auto_mask(value.map_or(d.auto_mask, |v| v >= 0.5)),
++        DlssNr::SkinStructure => dlssnr::ask_skin_structure(amount(d.skin_structure)),
++        DlssNr::MaskBlend => dlssnr::ask_mask_blend(code(d.mask_blend as u32)),
++        DlssNr::Passes => dlssnr::ask_passes(code(d.passes)),
++        DlssNr::Blend => dlssnr::ask_blend_mode(code(d.blend_mode as u32)),
++        DlssNr::Mix => dlssnr::ask_mix_amount(amount(d.mix_amount)),
++        DlssNr::Depth => dlssnr::ask_depth_mode(code(d.depth_mode as u32)),
++        DlssNr::Mvec => dlssnr::ask_mvec_mode(code(d.mvec_mode as u32)),
++        DlssNr::Split => dlssnr::ask_compare_split(amount(d.compare_split)),
++    }
++}
++
+ /// How one of the layer's own options stands, where it can say: a line
+ /// for the menu, empty with nothing to say.
+ fn ours_status(target: Target) -> String {
+@@ -337,6 +367,7 @@ fn ours_status(target: Target) -> String {
+         Target::Hdr => larp_gpu::hdr::status(),
+         Target::CrowdDensity => crate::population::crowd_status(),
+         Target::TrafficDensity => crate::population::traffic_status(),
++        Target::DlssNr(_) => larp_gpu::dlssnr::status(),
+         Target::FirstPerson
+         | Target::FirstPersonFov
+         | Target::ScreenEffect(_)
+@@ -525,6 +556,8 @@ pub fn load(path: PathBuf) {
+         };
+         println!("resolution     the title's output size this run: {given}");
+     }
++    // DLSS 5's own file (`dlss5.ini`) beside this one, read again as it changes.
++    larp_gpu::dlssnr::set_settings_path(&path);
+     *state() = Some(State {
+         path,
+         file,
+@@ -721,7 +754,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+             | Target::DrawScale
+             | Target::CrowdDensity
+             | Target::TrafficDensity
+-            | Target::PanelScale => None,
++            | Target::PanelScale
++            | Target::DlssNr(_) => None,
+         }
+     }
+ }
+@@ -759,7 +793,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+             | Target::DrawScale
+             | Target::CrowdDensity
+             | Target::TrafficDensity
+-            | Target::PanelScale => {}
++            | Target::PanelScale
++            | Target::DlssNr(_) => {}
+         }
+     }
+ }
+@@ -1480,4 +1515,60 @@ mod tests {
+         larp_gpu::rr::ask(None);
+         std::fs::remove_file(path).unwrap();
+     }
++
++    /// The runtime's own default of a DLSS 5 option, as its choices' number.
++    fn dlss_nr_runtime_default(nr: DlssNr) -> f64 {
++        let d = larp_gpu::dlssnr::config::Config::default();
++        match nr {
++            DlssNr::Enabled => f64::from(u8::from(d.enabled)),
++            DlssNr::Preset => f64::from(d.preset as u32),
++            DlssNr::Style => f64::from(d.style as u32),
++            DlssNr::Intensity => f64::from(d.intensity),
++            DlssNr::LocalTone => f64::from(d.local_tone),
++            DlssNr::LocalStructure => f64::from(d.local_structure),
++            DlssNr::AutoMask => f64::from(u8::from(d.auto_mask)),
++            DlssNr::SkinStructure => f64::from(d.skin_structure),
++            DlssNr::MaskBlend => f64::from(d.mask_blend as u32),
++            DlssNr::Passes => f64::from(d.passes),
++            DlssNr::Blend => f64::from(d.blend_mode as u32),
++            DlssNr::Mix => f64::from(d.mix_amount),
++            DlssNr::Depth => f64::from(d.depth_mode as u32),
++            DlssNr::Mvec => f64::from(d.mvec_mode as u32),
++            DlssNr::Split => f64::from(d.compare_split),
++        }
++    }
++
++    /// The menu shows "default (x)" for a DLSS 5 option left at default: x is
++    /// one of its choices, and the one DLSS 5 runs with.
++    #[test]
++    fn each_dlss5_menu_default_is_what_nr_runs_with() {
++        for s in SETTINGS {
++            let Target::DlssNr(nr) = s.target else { continue };
++            let shown = s.target.layer_default().unwrap();
++            let choice = s
++                .choices
++                .iter()
++                .find(|c| c.text == shown)
++                .unwrap_or_else(|| panic!("{}: default {shown:?} is none of its choices", s.key));
++            let runtime = dlss_nr_runtime_default(nr);
++            assert!((choice.value - runtime).abs() < 1e-4, "{}: menu {shown:?}, DLSS 5 runs {runtime}", s.key);
++        }
++    }
++
++    /// A value from the file or the menu reaches what DLSS 5 runs with, and
++    /// back at default it runs the runtime's default again.
++    #[test]
++    fn a_dlss5_value_reaches_nr_and_default_restores_it() {
++        let d = larp_gpu::dlssnr::config::Config::default();
++        ours(Target::DlssNr(DlssNr::Mix), Some(0.85));
++        ours(Target::DlssNr(DlssNr::SkinStructure), Some(2.0));
++        let now = larp_gpu::dlssnr::current();
++        assert!((now.mix_amount - 0.85).abs() < 1e-6);
++        assert!((now.skin_structure - 2.0).abs() < 1e-6);
++        ours(Target::DlssNr(DlssNr::Mix), None);
++        ours(Target::DlssNr(DlssNr::SkinStructure), None);
++        let now = larp_gpu::dlssnr::current();
++        assert!((now.mix_amount - d.mix_amount).abs() < 1e-6);
++        assert!((now.skin_structure - d.skin_structure).abs() < 1e-6);
++    }
+ }

@@ -1,15 +1,15 @@
-# GTA 四组统一便携工具箱
+# GTA 全量工具包
 
-统一入口提供 LARP、Delusion 2.0、JAXE 和 Darner 四套独立环境。下载请查看 Releases，游戏文件需要自行提供。字幕电台、歌词和 NPC 三库与识别器随包提供，警频为可选下载。
+统一工具箱包含 LARP v1.3.1、Delusion 2.0.0-experimental.2、JAXE v2026.12.12.2（AMD）和 VODKA v0.7.0 中文构建。下载请查看 Releases；需要自行提供游戏文件。
 
-版本：LARP 1.3.1-rc.3（Windows NVIDIA 候选版）、Delusion 2.0.0-experimental.1、JAXE 2026.12.09.3（AMD）、Darner 2026.12.08.01。工具箱支持中英文。游戏内显示、帧生成、字幕识别和双机联机功能仍需实机验证。
+完整版保留字幕识别器与电台、歌词、NPC、警频四库。网易云与 QQ 音乐电台可分别设置；各组引擎、设置、存档及缓存独立。游戏内效果、修改器兼容性和联机同步仍需实机验证。
 
-更新请先退出游戏、预热及安装器，备份存档并导出迁移包；新版解压到新目录，在对应组导入。各组引擎、设置、存档及缓存独立，勿混用 EXE、DLL、着色器或跨硬件缓存。更详细说明见 [使用说明](four-in-one-2026-12-10/使用说明.txt) 和 [更新日志](four-in-one-2026-12-10/更新日志.txt)。
+更新前退出游戏及相关工具，备份存档，导出旧版迁移包；将新版完整解压到新目录，选择对应组导入，不要混用引擎或跨硬件缓存。详细见 [使用说明](full-edition-2026-12-13/使用说明.txt) 和 [更新日志](full-edition-2026-12-13/更新日志.txt)。
 
 ## 源码
 
-统一工具箱源码、随包工具脚本及提供的组件源码包位于 [four-in-one-2026-12-10](four-in-one-2026-12-10/)。部分第三方组件如 GHST Trainer、Darner 的完整对应源码未在所提供的源码包中确认；请参阅组件的上游链接和包内许可证。便携包中的 `统一工具箱源码/共享组件` 和 `LosslessScaling` 是程序运行所需的共享组件，不是多余的源码副本。
+统一工具箱源码、随附源码压缩包和便携脚本见 [full-edition-2026-12-13](full-edition-2026-12-13/)。LARP 随包构建方法文字仍指向旧 rc.3，而当前程序及源码压缩包为 v1.3.1；两者未做可复现编译比对。部分第三方组件的完整对应源码未在提供材料中确认，组件许可和来源见包内说明。VODKA 为基于 v0.7.0 的本地中文构建。
 
 ## 致谢
 
-感谢 [Veyra-LocalizationPlus 汉化及字幕作者](https://github.com/liusihang/Veyra-LocalizationPlus)、[L 组](https://fluxer.gg/4DO7J7CJ)、[LARP](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.7)、[Delusion](https://github.com/DelusionalWizard/Delusion)、[JAXE](https://git.gtahub.st/MrEikka/jaxe/releases) 和 [Darner](https://git.gtahub.st/TrustNo1/Darner/releases) 作者与贡献者；三合一／四合一便携工具箱及豪华版作者为 [miaohaixiang1-netizen](https://github.com/miaohaixiang1-netizen)。
+感谢 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)、[Veyra](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.5)、[L 组](https://fluxer.gg/4DO7J7CJ)、[LARP](https://github.com/larpcity/larp)、[Delusion](https://github.com/DelusionalWizard/Delusion)、[JAXE](https://git.gtahub.st/MrEikka/jaxe/releases) 和 [VODKA](https://github.com/skuza-oss/vodka) 作者与贡献者；全量便携工具包与豪华版作者 [miaohaixiang1-netizen](https://github.com/miaohaixiang1-netizen)。

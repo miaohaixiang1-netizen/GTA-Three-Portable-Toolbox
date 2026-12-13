@@ -1,0 +1,12 @@
+﻿JAXE | Quick guide
+
+1. Choose JAXE, open its launcher, set the game folder, and choose an AMD graphics preset.
+2. Set input and frame generation in the JAXE launcher. The toolbox lets you choose preload threads. Use one frame generator at a time.
+3. Ctrl+Shift+F2 opens caption layout; Ctrl+Shift+F5 toggles captions. Borderless mode is recommended.
+4. Back up saves and settings under Saves & Subtitles. Use JAXE's native migration to restore them.
+5. Keep Mods on for the weather fix and radio mods. Check upstream releases for updates; the toolbox does not overwrite JAXE automatically.
+
+Captions: Radio, lyrics, NPC and police captions are included. Play without installing a separate caption library.
+File maintenance: close the game and prewarming before scanning for confirmed obsolete shader or pipeline cache. Unidentified entries are kept.
+
+QQ Music: enable the station under Trainer & Mods. Open the QQ Music desktop app, then select QQ Music on the radio wheel. For lyrics, set the player's desktop lyrics shortcut to Ctrl+Alt+W.
